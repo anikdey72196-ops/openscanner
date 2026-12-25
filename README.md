@@ -1,0 +1,118 @@
+# OpenScanner
+
+A layered Python CLI (`openscanner`) that wraps **Graphify** (`graphifyy`) with a deterministic **Context Engine** and a provider-agnostic **LLM Explainer**.
+
+## Architecture
+
+1. **Presentation / CLI (`src/codegraph_cli/cli/`)** — Typer commands (`build`, `ask`, `path`, `clean`) and Rich terminal UI. Zero business logic, subprocess calls, JSON parsing, or direct file reads.
+2. **Orchestration / Core (`src/codegraph_cli/core/`)** — Pydantic settings (`config.py`), domain exceptions (`exceptions.py`), and workflow coordinator (`orchestrator.py`).
+3. **Graphify Adapter (`src/codegraph_cli/integrations/graphify/`)** — Safe subprocess runner (`runner.py`), artifact parser (`parser.py`), and Pydantic schemas (`models.py`).
+4. **Context Engine (`src/codegraph_cli/context/`)** — Prompt payload builder (`builder.py`), deterministic token pruner (`pruner.py`), and grounded prompt templates (`prompts.py`).
+5. **LLM Provider (`src/codegraph_cli/llm/`)** — Abstract `LLMClient` interface (`base.py`), OpenAI-compatible client (`openai_client.py`), and `ExplainerService` (`explainer.py`).
+
+## Setup
+
+```bash
+uv venv --python 3.11
+uv pip install -e ".[dev]"
+cp .env.example .env
+```
+
+> Graphify is distributed on PyPI as `graphifyy` (double `y`) and provides the `graphify` CLI binary (single `y`).
+
+> **Zero repo clutter:** Graphify output is redirected via `GRAPHIFY_OUT` to the OS cache directory (`%LOCALAPPDATA%\codegraph\graphs\` on Windows, `~/Library/Caches/codegraph/graphs/` on macOS, `~/.cache/codegraph/graphs/` on Linux). Each repository is stored under `<repo-name>-<12-char-sha256>/` hashed from its resolved path (case-normalized on Windows), so two repos sharing a folder name (e.g., two `backend/` repos) never collide. Override the root with `CODEGRAPH_CACHE_DIR`.
+
+### Environment Variables
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `LLM_API_KEY` | *(required for remote LLM)* | API key for OpenAI/OpenRouter. Optional for local endpoints (`localhost`, `127.0.0.1`, `::1`) and `--raw` commands. |
+| `LLM_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible API base URL. |
+| `LLM_MODEL` | `gpt-4o-mini` | Model name sent to the configured provider. |
+| `LLM_TEMPERATURE` | `0.2` | Sampling temperature (`0.0`–`2.0`). |
+| `LLM_MAX_TOKENS` | `1024` | Maximum tokens generated in the LLM response. |
+| `MAX_CONTEXT_TOKENS` | `4000` | Token budget for the pruned graph context sent to the LLM. |
+| `GRAPHIFY_TIMEOUT` | `120` | Subprocess timeout (seconds) for `graphify` commands. |
+| `GRAPHIFY_BIN` | `graphify` | Path or binary name for the Graphify CLI. |
+| `CODEGRAPH_CACHE_DIR` | *(OS cache dir)* | Override the root directory where out-of-repo graphs are stored. |
+
+#### Switching Providers
+
+**OpenAI**
+```env
+LLM_API_KEY=sk-...
+LLM_BASE_URL=https://api.openai.com/v1
+LLM_MODEL=gpt-4o-mini
+```
+
+**OpenRouter**
+```env
+LLM_API_KEY=sk-or-...
+LLM_BASE_URL=https://openrouter.ai/api/v1
+LLM_MODEL=anthropic/claude-3.5-sonnet
+```
+
+**Ollama (local)**
+```env
+LLM_API_KEY=ollama
+LLM_BASE_URL=http://localhost:11434/v1
+LLM_MODEL=llama3.1
+```
+
+## Usage
+
+```bash
+# Build a full knowledge graph (or incremental update)
+openscanner build .
+openscanner build . --update --no-viz
+
+# Ask a question (LLM explanation or offline --raw output)
+openscanner ask "How does config loading work?" --repo .
+openscanner ask "How does config loading work?" --raw
+
+# Trace shortest dependency path between two symbols
+openscanner path ask_command CodeGraphOrchestrator --repo .
+openscanner path ask_command CodeGraphOrchestrator --raw
+
+# Inspect or clean cached graphs in the OS cache directory
+openscanner clean --path
+openscanner clean --repo .
+openscanner clean --all
+
+# Show full tracebacks on error
+openscanner ask "Explain orchestration" --debug
+```
+
+## Sample Output
+
+`openscanner ask "How does config loading work?" --raw` (offline subgraph output):
+
+```text
+╭─────────────────────────── Graphify Query Output ────────────────────────────╮
+│ Graph: .../openscanner-a1b2c3d4e5f6/graph.json (290 nodes) | BFS depth=2     │
+│ Start: ['config.py', 'ConfigError', ...] | 86 nodes found                    │
+│                                                                              │
+│ NODE config.py [src=src/codegraph_cli/core/config.py loc=L1]                 │
+│ NODE Settings [src=src/codegraph_cli/core/config.py loc=L43]                 │
+│ NODE load_settings() [src=src/codegraph_cli/core/config.py loc=L95]          │
+│ NODE .require_llm_api_key() [src=src/codegraph_cli/core/config.py loc=L78]   │
+│ NODE ConfigError [src=src/codegraph_cli/core/exceptions.py loc=L10]          │
+╰──────────────────────────────────────────────────────────────────────────────╯
+```
+
+`openscanner path ask_command CodeGraphOrchestrator --raw`:
+
+```text
+╭────────────────── Path: ask_command -> CodeGraphOrchestrator ────────────────╮
+│ Shortest path (1 hops):                                                      │
+│   ask_command() --calls [EXTRACTED]--> CodeGraphOrchestrator                 │
+╰──────────────────────────────────────────────────────────────────────────────╯
+```
+
+Omit `--raw` to have the configured LLM synthesize a grounded Markdown explanation from the pruned subgraph and `GRAPH_REPORT.md` inside a Rich **Explanation** panel.
+
+## Testing
+
+```bash
+pytest
+```
