@@ -39,7 +39,7 @@ def ask_command(
         bool,
         typer.Option(
             "--raw",
-            help="Print raw Graphify query output offline without invoking the LLM.",
+            help="Print raw graph query output offline without invoking the LLM.",
         ),
     ] = False,
     debug: Annotated[
@@ -59,6 +59,6 @@ def ask_command(
         raise typer.Exit(code=1) from exc
 
     if raw:
-        ui.print_panel("Graphify Query Output", response.subgraph.raw_output)
+        ui.print_panel("Graph Query Output", response.subgraph.raw_output)
     else:
         ui.print_markdown("Explanation", response.explanation or "")

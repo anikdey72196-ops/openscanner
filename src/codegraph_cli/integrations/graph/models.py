@@ -1,4 +1,4 @@
-"""Typed Pydantic v2 schemas for Graphify inputs, artifacts, and outputs."""
+"""Typed Pydantic v2 schemas for graph inputs, artifacts, and outputs."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class Node(BaseModel):
-    """A single node in a Graphify knowledge graph."""
+    """A single node in a knowledge graph."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -22,7 +22,7 @@ class Node(BaseModel):
 
 
 class Edge(BaseModel):
-    """A relationship between two nodes in a Graphify knowledge graph."""
+    """A relationship between two nodes in a knowledge graph."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -35,7 +35,7 @@ class Edge(BaseModel):
 
 
 class GraphData(BaseModel):
-    """Parsed representation of ``graphify-out/graph.json``."""
+    """Parsed representation of ``graph.json``."""
 
     nodes: list[Node] = Field(default_factory=list)
     edges: list[Edge] = Field(default_factory=list)
@@ -52,7 +52,7 @@ class GraphData(BaseModel):
 
 
 class GraphReport(BaseModel):
-    """Parsed representation of ``graphify-out/GRAPH_REPORT.md``."""
+    """Parsed representation of ``GRAPH_REPORT.md``."""
 
     path: Path | None = None
     raw_text: str = ""
@@ -61,7 +61,7 @@ class GraphReport(BaseModel):
 
 
 class SubgraphResult(BaseModel):
-    """Output returned by ``graphify query`` or ``graphify path``."""
+    """Output returned by a graph ``query`` or ``path`` command."""
 
     kind: Literal["query", "path"]
     query: str

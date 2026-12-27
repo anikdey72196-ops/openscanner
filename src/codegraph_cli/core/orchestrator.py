@@ -1,4 +1,4 @@
-"""Workflow coordinator connecting Graphify, Context Engine, and LLM Explainer."""
+"""Workflow coordinator connecting the Graph Adapter, Context Engine, and LLM Explainer."""
 
 from __future__ import annotations
 
@@ -9,15 +9,15 @@ from pathlib import Path
 from codegraph_cli.context.builder import ContextBuilder
 from codegraph_cli.context.prompts import PromptPayload
 from codegraph_cli.core.config import Settings, load_settings
-from codegraph_cli.integrations.graphify.models import BuildResult, SubgraphResult
-from codegraph_cli.integrations.graphify.parser import (
+from codegraph_cli.integrations.graph.models import BuildResult, SubgraphResult
+from codegraph_cli.integrations.graph.parser import (
     ensure_graph_artifacts,
     parse_graph_json,
     parse_graph_report,
 )
-from codegraph_cli.integrations.graphify.runner import GraphifyRunner
+from codegraph_cli.integrations.graph.runner import GraphRunner
 from codegraph_cli.llm.explainer import ExplainerService
-from codegraph_cli.llm.openai_client import OpenAICompatibleClient
+from codegraph_cli.llm.factory import create_llm_client
 
 
 @dataclass(slots=True)
@@ -45,14 +45,14 @@ class CodeGraphOrchestrator:
         self,
         settings: Settings | None = None,
         *,
-        runner: GraphifyRunner | None = None,
+        runner: GraphRunner | None = None,
         context_builder: ContextBuilder | None = None,
         explainer: ExplainerService | None = None,
     ) -> None:
         self.settings = settings or load_settings()
-        self.runner = runner or GraphifyRunner(
-            executable=self.settings.graphify_bin,
-            timeout=self.settings.graphify_timeout,
+        self.runner = runner or GraphRunner(
+            executable=self.settings.graph_bin,
+            timeout=self.settings.graph_timeout,
         )
         self.context_builder = context_builder or ContextBuilder(
             max_tokens=self.settings.max_context_tokens,
@@ -63,14 +63,7 @@ class CodeGraphOrchestrator:
         """Lazily construct the explainer so offline commands never require API keys."""
         if self._explainer is not None:
             return self._explainer
-        api_key = self.settings.require_llm_api_key()
-        client = OpenAICompatibleClient(
-            api_key=api_key,
-            base_url=self.settings.llm_base_url,
-            model=self.settings.llm_model,
-            temperature=self.settings.llm_temperature,
-            max_tokens=self.settings.llm_max_tokens,
-        )
+        client = create_llm_client(self.settings)
         self._explainer = ExplainerService(client)
         return self._explainer
 
@@ -122,7 +115,7 @@ class CodeGraphOrchestrator:
         *,
         raw: bool = False,
     ) -> QueryResponse:
-        """Answer a codebase question using Graphify and optionally the LLM Explainer."""
+        """Answer a codebase question using the graph engine and optionally the LLM Explainer."""
         self.runner.ensure_available()
         output_dir = self._output_dir(repo_path)
         graph_path, report_path = ensure_graph_artifacts(repo_path, output_dir=output_dir)

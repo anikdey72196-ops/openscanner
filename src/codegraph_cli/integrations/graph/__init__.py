@@ -1,6 +1,6 @@
-"""Graphify adapter layer: schemas, parser, and safe subprocess runner."""
+"""Graph adapter layer: schemas, parser, and safe subprocess runner."""
 
-from codegraph_cli.integrations.graphify.models import (
+from codegraph_cli.integrations.graph.models import (
     BuildResult,
     Edge,
     GraphData,
@@ -8,7 +8,7 @@ from codegraph_cli.integrations.graphify.models import (
     Node,
     SubgraphResult,
 )
-from codegraph_cli.integrations.graphify.parser import (
+from codegraph_cli.integrations.graph.parser import (
     GRAPH_DIR_NAME,
     GRAPH_JSON_NAME,
     GRAPH_REPORT_NAME,
@@ -16,7 +16,7 @@ from codegraph_cli.integrations.graphify.parser import (
     parse_graph_json,
     parse_graph_report,
 )
-from codegraph_cli.integrations.graphify.runner import GraphifyRunner
+from codegraph_cli.integrations.graph.runner import GraphRunner
 
 __all__ = [
     "GRAPH_DIR_NAME",
@@ -26,7 +26,7 @@ __all__ = [
     "Edge",
     "GraphData",
     "GraphReport",
-    "GraphifyRunner",
+    "GraphRunner",
     "Node",
     "SubgraphResult",
     "ensure_graph_artifacts",

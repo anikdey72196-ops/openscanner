@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "openscanner"
 version = "0.1.0"
-description = "OpenScanner CLI wrapper over Graphify with a Context Engine and provider-agnostic LLM Explainer."
+description = "OpenScanner CLI over a code knowledge graph engine with a Context Engine and provider-agnostic LLM Explainer."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

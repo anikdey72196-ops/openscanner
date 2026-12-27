@@ -1,4 +1,4 @@
-"""Mocked subprocess tests for GraphifyRunner and artifact parsers."""
+"""Mocked subprocess tests for GraphRunner and artifact parsers."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 import pytest
 
-from codegraph_cli.core.exceptions import GraphifyError, GraphNotBuiltError
-from codegraph_cli.integrations.graphify.parser import (
+from codegraph_cli.core.exceptions import GraphError, GraphNotBuiltError
+from codegraph_cli.integrations.graph.parser import (
     GRAPH_DIR_NAME,
     GRAPH_JSON_NAME,
     GRAPH_REPORT_NAME,
@@ -18,7 +18,7 @@ from codegraph_cli.integrations.graphify.parser import (
     parse_graph_json,
     parse_graph_report,
 )
-from codegraph_cli.integrations.graphify.runner import GraphifyRunner
+from codegraph_cli.integrations.graph.runner import GraphRunner
 
 
 def _completed(stdout: str = "", stderr: str = "", returncode: int = 0):
@@ -31,14 +31,14 @@ def _completed(stdout: str = "", stderr: str = "", returncode: int = 0):
 
 
 def test_ensure_available_missing_binary() -> None:
-    runner = GraphifyRunner(executable="nonexistent-graphify")
+    runner = GraphRunner(executable="nonexistent-graph-bin")
     with patch("shutil.which", return_value=None):
-        with pytest.raises(GraphifyError, match="graphifyy"):
+        with pytest.raises(GraphError, match="GRAPH_BIN"):
             runner.ensure_available()
 
 
 def test_build_full_and_update_commands(tmp_path: Path) -> None:
-    runner = GraphifyRunner(executable="graphify", timeout=45)
+    runner = GraphRunner(executable="graphify", timeout=45)
     with patch("subprocess.run", return_value=_completed("built ok\n")) as mock_run:
         res_full = runner.build(tmp_path, update=False, no_viz=True)
         res_upd = runner.build(tmp_path, update=True, no_viz=True)
@@ -71,7 +71,7 @@ def test_full_build_runs_cluster_only_when_report_missing(tmp_path: Path) -> Non
         (cache_out / GRAPH_REPORT_NAME).write_text("# Report\n", encoding="utf-8")
         return _completed("clustered")
 
-    runner = GraphifyRunner(executable="graphify")
+    runner = GraphRunner(executable="graphify")
     with patch("subprocess.run", side_effect=fake_run) as mock_run:
         res = runner.build(repo, update=False, no_viz=True, output_dir=cache_out)
 
@@ -90,12 +90,12 @@ def test_full_build_runs_cluster_only_when_report_missing(tmp_path: Path) -> Non
     assert res.report_path.is_file()
 
 
-def test_external_output_dir_sets_graphify_out_and_graph_flag(tmp_path: Path) -> None:
+def test_external_output_dir_sets_out_env_and_graph_flag(tmp_path: Path) -> None:
     repo = tmp_path / "user_repo"
     repo.mkdir()
     cache_out = tmp_path / "hidden_cache" / "user_repo-1234"
 
-    runner = GraphifyRunner(executable="graphify")
+    runner = GraphRunner(executable="graphify")
     with patch("subprocess.run", return_value=_completed("ok")) as mock_run:
         build_res = runner.build(repo, update=True, no_viz=True, output_dir=cache_out)
         (cache_out / "graph.html").write_text("<html/>", encoding="utf-8")
@@ -134,7 +134,7 @@ def test_external_output_dir_sets_graphify_out_and_graph_flag(tmp_path: Path) ->
 
 
 def test_query_returns_subgraph_result(tmp_path: Path) -> None:
-    runner = GraphifyRunner()
+    runner = GraphRunner()
     with patch("subprocess.run", return_value=_completed("nodeA -> nodeB")) as mock_run:
         result = runner.query(tmp_path, "How does auth work?")
 
@@ -146,7 +146,7 @@ def test_query_returns_subgraph_result(tmp_path: Path) -> None:
 
 
 def test_path_returns_subgraph_result(tmp_path: Path) -> None:
-    runner = GraphifyRunner()
+    runner = GraphRunner()
     with patch("subprocess.run", return_value=_completed("A -> B -> C")) as mock_run:
         result = runner.path(tmp_path, "A", "C")
 
@@ -157,24 +157,24 @@ def test_path_returns_subgraph_result(tmp_path: Path) -> None:
     assert mock_run.call_args.args[0] == ["graphify", "path", "A", "C"]
 
 
-def test_missing_executable_raises_graphify_error(tmp_path: Path) -> None:
-    runner = GraphifyRunner(executable="missing-bin")
+def test_missing_executable_raises_graph_error(tmp_path: Path) -> None:
+    runner = GraphRunner(executable="missing-bin")
     with patch("subprocess.run", side_effect=FileNotFoundError):
-        with pytest.raises(GraphifyError, match="graphifyy"):
+        with pytest.raises(GraphError, match="GRAPH_BIN"):
             runner.build(tmp_path)
 
 
-def test_timeout_raises_graphify_error(tmp_path: Path) -> None:
-    runner = GraphifyRunner(timeout=3)
+def test_timeout_raises_graph_error(tmp_path: Path) -> None:
+    runner = GraphRunner(timeout=3)
     with patch("subprocess.run", side_effect=subprocess.TimeoutExpired(cmd="graphify", timeout=3)):
-        with pytest.raises(GraphifyError, match="timed out"):
+        with pytest.raises(GraphError, match="timed out"):
             runner.query(tmp_path, "slow")
 
 
-def test_nonzero_exit_raises_graphify_error(tmp_path: Path) -> None:
-    runner = GraphifyRunner()
+def test_nonzero_exit_raises_graph_error(tmp_path: Path) -> None:
+    runner = GraphRunner()
     with patch("subprocess.run", return_value=_completed(stderr="boom", returncode=2)):
-        with pytest.raises(GraphifyError, match="boom"):
+        with pytest.raises(GraphError, match="boom"):
             runner.path(tmp_path, "A", "B")
 
 
@@ -228,5 +228,5 @@ def test_parse_graph_report_and_invalid_json(tmp_path: Path) -> None:
 
     bad_json = tmp_path / "bad.json"
     bad_json.write_text("{not valid json", encoding="utf-8")
-    with pytest.raises(GraphifyError, match="Failed to parse"):
+    with pytest.raises(GraphError, match="Failed to parse"):
         parse_graph_json(bad_json)

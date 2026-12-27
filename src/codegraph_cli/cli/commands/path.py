@@ -43,7 +43,7 @@ def path_command(
         bool,
         typer.Option(
             "--raw",
-            help="Print raw Graphify dependency trace offline without invoking the LLM.",
+            help="Print raw graph dependency trace offline without invoking the LLM.",
         ),
     ] = False,
     debug: Annotated[

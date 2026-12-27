@@ -5,7 +5,7 @@ from codegraph_cli.core.exceptions import (
     CodeGraphError,
     ConfigError,
     ContextError,
-    GraphifyError,
+    GraphError,
     GraphNotBuiltError,
     LLMError,
 )
@@ -15,7 +15,7 @@ __all__ = [
     "ConfigError",
     "ContextError",
     "GraphNotBuiltError",
-    "GraphifyError",
+    "GraphError",
     "LLMError",
     "Settings",
     "load_settings",

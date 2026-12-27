@@ -14,19 +14,19 @@ from codegraph_cli.context.prompts import PromptPayload
 from codegraph_cli.core.config import load_settings
 from codegraph_cli.core.exceptions import (
     ConfigError,
-    GraphifyError,
+    GraphError,
     GraphNotBuiltError,
     LLMError,
 )
 from codegraph_cli.core.orchestrator import CleanResult, CodeGraphOrchestrator, QueryResponse
-from codegraph_cli.integrations.graphify.models import (
+from codegraph_cli.integrations.graph.models import (
     BuildResult,
     Edge,
     GraphData,
     Node,
     SubgraphResult,
 )
-from codegraph_cli.integrations.graphify.parser import (
+from codegraph_cli.integrations.graph.parser import (
     GRAPH_DIR_NAME,
     GRAPH_JSON_NAME,
     GRAPH_REPORT_NAME,
@@ -84,7 +84,7 @@ def test_ask_command_raw_and_explained(tmp_path: Path) -> None:
             query="How does build work?",
             raw_output="build -> runner.build",
         ),
-        explanation="Build calls `GraphifyRunner.build`.",
+        explanation="Build calls `GraphRunner.build`.",
     )
 
     with patch("codegraph_cli.cli.commands.ask.CodeGraphOrchestrator", return_value=mock_orch):
@@ -97,7 +97,7 @@ def test_ask_command_raw_and_explained(tmp_path: Path) -> None:
     assert raw_res.exit_code == 0
     assert "build -> runner.build" in raw_res.stdout
     assert exp_res.exit_code == 0
-    assert "GraphifyRunner.build" in exp_res.stdout
+    assert "GraphRunner.build" in exp_res.stdout
     assert mock_orch.ask.call_args_list[0].kwargs["raw"] is True
     assert mock_orch.ask.call_args_list[1].kwargs["raw"] is False
 
@@ -147,7 +147,7 @@ def test_error_panels_and_debug_traceback(tmp_path: Path) -> None:
     assert debug_res.exit_code == 1
     assert "Traceback" in debug_res.output
 
-    mock_orch.build.side_effect = GraphifyError("graphify exited with status 1")
+    mock_orch.build.side_effect = GraphError("graph exited with status 1")
     with patch("codegraph_cli.cli.commands.build.CodeGraphOrchestrator", return_value=mock_orch):
         build_err = runner.invoke(app, ["build", str(tmp_path)])
 
@@ -155,7 +155,21 @@ def test_error_panels_and_debug_traceback(tmp_path: Path) -> None:
     assert "Traceback" not in build_err.output
 
 
-def test_orchestrator_offline_raw_skips_api_key_check(tmp_path: Path) -> None:
+def test_orchestrator_offline_raw_skips_api_key_check(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for env_key in (
+        "LLM_PROVIDER",
+        "LLM_API_KEY",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+        "LLM_BASE_URL",
+        "LLM_MODEL",
+    ):
+        monkeypatch.delenv(env_key, raising=False)
     repo = tmp_path / "my_project"
     repo.mkdir()
     cache_root = tmp_path / "background_cache"
@@ -177,7 +191,7 @@ def test_orchestrator_offline_raw_skips_api_key_check(tmp_path: Path) -> None:
     (hidden_dir / GRAPH_REPORT_NAME).write_text("# Report\nSummary line.\n", encoding="utf-8")
 
     mock_runner = MagicMock()
-    mock_runner.ensure_available.return_value = "/usr/bin/graphify"
+    mock_runner.ensure_available.return_value = "/usr/bin/graph"
     mock_runner.query.return_value = SubgraphResult(
         kind="query",
         query="q",

@@ -11,12 +11,12 @@ class ConfigError(CodeGraphError):
     """Raised when configuration loading or validation fails."""
 
 
-class GraphifyError(CodeGraphError):
-    """Raised when Graphify is missing, fails, times out, or produces invalid output."""
+class GraphError(CodeGraphError):
+    """Raised when the graph engine is missing, fails, times out, or produces invalid output."""
 
 
-class GraphNotBuiltError(GraphifyError):
-    """Raised when ``graphify-out`` artifacts are missing for a target repository."""
+class GraphNotBuiltError(GraphError):
+    """Raised when graph output artifacts are missing for a target repository."""
 
 
 class ContextError(CodeGraphError):
@@ -25,3 +25,11 @@ class ContextError(CodeGraphError):
 
 class LLMError(CodeGraphError):
     """Raised when LLM provider configuration or completion requests fail."""
+
+
+class ProjectValidationError(CodeGraphError):
+    """Raised when an uploaded file, archive, or folder is not a valid code project."""
+
+    def __init__(self, message: str, *, report: dict[str, object] | None = None) -> None:
+        super().__init__(message)
+        self.report = report or {}

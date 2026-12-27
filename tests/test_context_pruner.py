@@ -12,7 +12,7 @@ from codegraph_cli.context.pruner import (
     prune_text,
 )
 from codegraph_cli.core.exceptions import ContextError
-from codegraph_cli.integrations.graphify.models import GraphReport, SubgraphResult
+from codegraph_cli.integrations.graph.models import GraphReport, SubgraphResult
 
 
 def test_estimate_tokens_is_deterministic() -> None:

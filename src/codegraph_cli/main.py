@@ -9,10 +9,14 @@ from codegraph_cli.cli.commands.ask import ask_command
 from codegraph_cli.cli.commands.build import build_command
 from codegraph_cli.cli.commands.clean import clean_command
 from codegraph_cli.cli.commands.path import path_command
+from codegraph_cli.cli.commands.web import web_command
 
 app = typer.Typer(
     name="openscanner",
-    help="OpenScanner — wrap Graphify with a Context Engine and provider-agnostic LLM Explainer.",
+    help=(
+        "OpenScanner — build a code knowledge graph with a Context Engine "
+        "and provider-agnostic LLM Explainer."
+    ),
     no_args_is_help=True,
     add_completion=False,
 )
@@ -52,6 +56,7 @@ app.command(name="path", help="Trace the dependency path between two symbols.")(
 app.command(name="clean", help="Inspect or delete cached graphs outside your repository.")(
     clean_command
 )
+app.command(name="web", help="Launch the beginner-friendly local website.")(web_command)
 
 
 def run() -> None:

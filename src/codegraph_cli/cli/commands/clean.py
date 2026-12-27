@@ -51,7 +51,7 @@ def clean_command(
         typer.Option("--debug", help="Show full stack traces on failure."),
     ] = False,
 ) -> None:
-    """Inspect or remove cached Graphify artifacts stored outside your repository."""
+    """Inspect or remove cached graph artifacts stored outside your repository."""
     show_debug = _resolve_debug(ctx, debug)
     try:
         orchestrator = CodeGraphOrchestrator()

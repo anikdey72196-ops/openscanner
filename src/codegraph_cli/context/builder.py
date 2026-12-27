@@ -12,7 +12,7 @@ from codegraph_cli.context.prompts import (
 )
 from codegraph_cli.context.pruner import estimate_tokens, prune_sections
 from codegraph_cli.core.exceptions import ContextError
-from codegraph_cli.integrations.graphify.models import GraphReport, SubgraphResult
+from codegraph_cli.integrations.graph.models import GraphReport, SubgraphResult
 
 
 class ContextBuilder:

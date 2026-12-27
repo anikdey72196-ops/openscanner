@@ -22,7 +22,7 @@ def build_command(
     repo: Annotated[
         Path,
         typer.Argument(
-            help="Target repository path to index with Graphify.",
+            help="Target repository path to index into the knowledge graph.",
             exists=True,
             file_okay=False,
             dir_okay=True,
@@ -34,14 +34,14 @@ def build_command(
         typer.Option(
             "--update",
             "-u",
-            help="Run incremental update (`graphify update .`) instead of a full build.",
+            help="Run incremental update instead of a full build.",
         ),
     ] = False,
     no_viz: Annotated[
         bool,
         typer.Option(
             "--no-viz",
-            help="Pass --no-viz to Graphify to skip HTML graph visualization.",
+            help="Pass --no-viz to skip HTML graph visualization.",
         ),
     ] = False,
     debug: Annotated[

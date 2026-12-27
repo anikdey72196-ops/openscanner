@@ -10,7 +10,7 @@ from rich.markdown import Markdown
 from rich.panel import Panel
 from rich.table import Table
 
-from codegraph_cli.integrations.graphify.models import BuildResult
+from codegraph_cli.integrations.graph.models import BuildResult
 
 console = Console()
 err_console = Console(stderr=True)

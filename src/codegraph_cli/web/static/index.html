@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OpenScanner — Codebase Map</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="#upload" id="brand-link">OpenScanner</a>
+
+        <nav class="nav-tabs" aria-label="Workspace views">
+          <button type="button" class="nav-tab is-active" data-tab="upload" data-i18n="nav.upload">
+            Projects
+          </button>
+          <button type="button" class="nav-tab" data-tab="explore" data-i18n="nav.explore">
+            Explore
+          </button>
+          <button type="button" class="nav-tab" data-tab="ask" data-i18n="nav.ask">
+            Ask
+          </button>
+          <button type="button" class="nav-tab" data-tab="path" data-i18n="nav.path">
+            Path
+          </button>
+        </nav>
+
+        <div class="topbar-right">
+          <p class="active-project-label" id="active-project-label" hidden></p>
+          <button
+            type="button"
+            class="lang-toggle"
+            id="lang-toggle"
+            aria-label="Switch language between English and Hindi"
+          >
+            हिन्दी
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="shell">
+      <div class="banner" id="global-banner" role="status" aria-live="polite" hidden></div>
+
+      <!-- PROJECTS / UPLOAD VIEW -->
+      <section class="view is-active" id="view-upload" data-view="upload">
+        <div class="upload-grid">
+          <div class="upload-primary">
+            <h1 class="page-title" data-i18n="upload.title">Map any code project visually</h1>
+            <p class="page-lead" data-i18n="upload.lead">
+              Choose a project folder or ZIP archive. OpenScanner checks that it contains real
+              source code — not photos, videos, or random files — then builds an interactive map you
+              can explore and question.
+            </p>
+
+            <div class="dropzone" id="dropzone" tabindex="0" role="region" aria-label="Project upload area">
+              <p class="dropzone-title" data-i18n="upload.dropTitle">
+                Drop a project folder or .zip file here
+              </p>
+              <p class="dropzone-note" data-i18n="upload.dropNote">
+                Folders like node_modules, .git, and .venv are skipped automatically.
+              </p>
+
+              <div class="button-row">
+                <button type="button" class="btn btn-primary" id="btn-choose-folder" data-i18n="upload.chooseFolder">
+                  Choose folder
+                </button>
+                <button type="button" class="btn btn-secondary" id="btn-choose-zip" data-i18n="upload.chooseZip">
+                  Choose ZIP
+                </button>
+                <button type="button" class="btn btn-quiet" id="btn-load-sample" data-i18n="upload.trySample">
+                  Try sample project
+                </button>
+              </div>
+
+              <input type="file" id="input-folder" webkitdirectory multiple hidden />
+              <input type="file" id="input-zip" accept=".zip,application/zip" hidden />
+            </div>
+
+            <div class="status-card" id="validation-panel" hidden></div>
+
+            <details class="local-path-details">
+              <summary data-i18n="upload.localSummary">Or use a folder path already on this computer</summary>
+              <form class="inline-form" id="form-local-path">
+                <label class="sr-only" for="input-local-path" data-i18n="upload.localLabel">
+                  Local project folder path
+                </label>
+                <input
+                  type="text"
+                  id="input-local-path"
+                  class="text-input mono"
+                  placeholder="C:\Users\name\projects\my-app"
+                  autocomplete="off"
+                />
+                <button type="submit" class="btn btn-secondary" data-i18n="upload.localSubmit">
+                  Verify &amp; open
+                </button>
+              </form>
+            </details>
+
+            <section class="saved-projects" id="saved-projects-section">
+              <div class="section-head">
+                <h2 class="section-title" data-i18n="upload.savedTitle">Loaded projects</h2>
+                <p class="section-meta" id="saved-projects-count">0</p>
+              </div>
+              <div class="project-list" id="project-list"></div>
+            </section>
+          </div>
+
+          <aside class="rules-panel" aria-label="Project verification rules">
+            <h2 class="panel-heading" data-i18n="rules.heading">What passes verification</h2>
+            <p class="panel-copy" data-i18n="rules.copy">
+              Every upload is checked by both file type and real file header bytes before scanning.
+            </p>
+
+            <dl class="rules-list">
+              <div class="rule-row">
+                <dt data-i18n="rules.acceptLabel">Accepted</dt>
+                <dd data-i18n="rules.acceptValue">
+                  Source code (.py, .js, .ts, .java, .c, .cpp, .go, .rs, .html, .css, and more) with
+                  a config file or at least 2 real code files.
+                </dd>
+              </div>
+              <div class="rule-row">
+                <dt data-i18n="rules.blockVideoLabel">Videos blocked</dt>
+                <dd data-i18n="rules.blockVideoValue">
+                  .mp4, .mov, .avi, .mkv, .webm, .wmv, .flv, .m4v, .3gp, .mts
+                </dd>
+              </div>
+              <div class="rule-row">
+                <dt data-i18n="rules.blockPhotoLabel">Photos blocked</dt>
+                <dd data-i18n="rules.blockPhotoValue">
+                  .jpg, .jpeg, .webp, .bmp, .heic, .raw, .cr2, .nef, .psd, and camera or standalone
+                  images.
+                </dd>
+              </div>
+              <div class="rule-row">
+                <dt data-i18n="rules.blockOtherLabel">Other blocked</dt>
+                <dd data-i18n="rules.blockOtherValue">
+                  Audio files, installers/executables, PDF-only folders, empty folders, and files
+                  renamed to look like code.
+                </dd>
+              </div>
+              <div class="rule-row">
+                <dt data-i18n="rules.limitLabel">Size limits</dt>
+                <dd id="rules-limit-value">50 MB ZIP max, 150 MB extracted max.</dd>
+              </div>
+            </dl>
+
+            <div class="env-ledger">
+              <div class="env-row">
+                <span class="env-key" data-i18n="env.graph">Graph engine</span>
+                <span class="env-val mono" id="env-graph-status">Checking...</span>
+              </div>
+              <div class="env-row">
+                <span class="env-key" data-i18n="env.llm">AI explanations</span>
+                <span class="env-val mono" id="env-llm-status">Checking...</span>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- EXPLORE VIEW -->
+      <section class="view" id="view-explore" data-view="explore">
+        <div class="empty-state" id="explore-empty" hidden>
+          <h2 class="empty-title" data-i18n="explore.emptyTitle">No project selected</h2>
+          <p class="empty-copy" data-i18n="explore.emptyCopy">
+            Upload a verified code project or load the sample project first to inspect its graph.
+          </p>
+          <button type="button" class="btn btn-primary" data-goto="upload" data-i18n="common.goProjects">
+            Go to Projects
+          </button>
+        </div>
+
+        <div id="explore-content" hidden>
+          <div class="view-header">
+            <div>
+              <h1 class="view-title" id="explore-project-name">Project</h1>
+              <p class="view-subtitle mono" id="explore-project-meta"></p>
+            </div>
+            <div class="button-row">
+              <button type="button" class="btn btn-primary" id="btn-build-graph" data-i18n="explore.build">
+                Scan project
+              </button>
+              <button type="button" class="btn btn-secondary" id="btn-update-graph" data-i18n="explore.update" hidden>
+                Re-scan changes
+              </button>
+              <button type="button" class="btn btn-quiet" id="btn-delete-project" data-i18n="explore.remove">
+                Remove
+              </button>
+            </div>
+          </div>
+
+          <div class="metrics-strip" id="metrics-strip">
+            <div class="metric-cell">
+              <p class="metric-label" data-i18n="metrics.files">Files</p>
+              <p class="metric-value mono" id="metric-files">0</p>
+            </div>
+            <div class="metric-cell">
+              <p class="metric-label" data-i18n="metrics.nodes">Symbols</p>
+              <p class="metric-value mono" id="metric-nodes">0</p>
+            </div>
+            <div class="metric-cell">
+              <p class="metric-label" data-i18n="metrics.edges">Connections</p>
+              <p class="metric-value mono" id="metric-edges">0</p>
+            </div>
+            <div class="metric-cell">
+              <p class="metric-label" data-i18n="metrics.communities">Groups</p>
+              <p class="metric-value mono" id="metric-communities">0</p>
+            </div>
+          </div>
+
+          <div class="explore-grid" id="explore-built-body" hidden>
+            <div class="canvas-panel">
+              <div class="canvas-toolbar">
+                <p class="canvas-caption" id="canvas-caption" data-i18n="explore.canvasHint">
+                  Click any node to inspect it. Drag to pan, scroll to zoom.
+                </p>
+                <div class="canvas-controls">
+                  <button type="button" class="btn btn-quiet btn-sm" id="btn-zoom-out" aria-label="Zoom out">-</button>
+                  <button type="button" class="btn btn-quiet btn-sm" id="btn-zoom-reset" data-i18n="explore.resetView">Reset</button>
+                  <button type="button" class="btn btn-quiet btn-sm" id="btn-zoom-in" aria-label="Zoom in">+</button>
+                </div>
+              </div>
+              <canvas id="graph-canvas" class="graph-canvas" aria-label="Interactive dependency graph"></canvas>
+            </div>
+
+            <aside class="inspector-panel">
+              <div id="node-inspector">
+                <h2 class="panel-heading" data-i18n="explore.hubsTitle">Most connected symbols</h2>
+                <p class="panel-copy" data-i18n="explore.hubsCopy">
+                  Start with these central parts of the codebase to understand how everything links
+                  together.
+                </p>
+                <ul class="hub-list" id="hub-list"></ul>
+              </div>
+            </aside>
+          </div>
+
+          <div class="unbuilt-callout" id="explore-unbuilt-callout" hidden>
+            <h2 class="panel-heading" data-i18n="explore.notBuiltTitle">Ready to scan</h2>
+            <p class="panel-copy" data-i18n="explore.notBuiltCopy">
+              This project passed validation. Click "Scan project" above to build its knowledge graph
+              in the background without modifying your files.
+            </p>
+          </div>
+
+          <section class="symbols-section" id="symbols-section" hidden>
+            <div class="section-head">
+              <h2 class="section-title" data-i18n="explore.symbolsTitle">Symbol index</h2>
+              <input
+                type="search"
+                id="symbol-search"
+                class="text-input search-input"
+                placeholder="Filter by name or file..."
+                data-i18n-placeholder="explore.searchPlaceholder"
+              />
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="table.symbol">Symbol</th>
+                    <th data-i18n="table.file">File</th>
+                    <th data-i18n="table.type">Type</th>
+                    <th class="num" data-i18n="table.links">Links</th>
+                    <th data-i18n="table.actions">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="symbol-table-body"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <details class="report-details" id="report-details" hidden>
+            <summary data-i18n="explore.reportTitle">Full graph summary report</summary>
+            <div class="markdown-body" id="report-markdown"></div>
+          </details>
+        </div>
+      </section>
+
+      <!-- ASK VIEW -->
+      <section class="view" id="view-ask" data-view="ask">
+        <div class="empty-state" id="ask-empty" hidden>
+          <h2 class="empty-title" data-i18n="ask.emptyTitle">Scan a project first</h2>
+          <p class="empty-copy" data-i18n="ask.emptyCopy">
+            Once a project is scanned, you can ask questions about its files, classes, and flow.
+          </p>
+          <button type="button" class="btn btn-primary" data-goto="upload" data-i18n="common.goProjects">
+            Go to Projects
+          </button>
+        </div>
+
+        <div id="ask-content" hidden>
+          <div class="view-header">
+            <div>
+              <h1 class="view-title" data-i18n="ask.title">Ask how this project works</h1>
+              <p class="view-subtitle" id="ask-project-subtitle"></p>
+            </div>
+          </div>
+
+          <p class="info-note" id="ask-llm-note" hidden></p>
+
+          <form class="query-form" id="form-ask">
+            <label class="field-label" for="input-question" data-i18n="ask.label">Your question</label>
+            <textarea
+              id="input-question"
+              class="text-area"
+              rows="3"
+              placeholder="How does the main entry point connect to storage?"
+              data-i18n-placeholder="ask.placeholder"
+            ></textarea>
+            <div class="form-footer">
+              <label class="checkbox-label">
+                <input type="checkbox" id="ask-raw-toggle" />
+                <span data-i18n="common.rawMode">Offline graph output (no AI key needed)</span>
+              </label>
+              <button type="submit" class="btn btn-primary" id="btn-ask-submit" data-i18n="ask.submit">
+                Get answer
+              </button>
+            </div>
+          </form>
+
+          <div class="starter-row" id="ask-starters"></div>
+
+          <div class="result-panel" id="ask-result" hidden>
+            <div class="section-head">
+              <h2 class="section-title" id="ask-result-heading" data-i18n="ask.resultTitle">Answer</h2>
+            </div>
+            <div class="markdown-body" id="ask-explanation" hidden></div>
+            <pre class="raw-output mono" id="ask-raw-output" hidden></pre>
+            <details class="sub-raw-details" id="ask-sub-raw" hidden>
+              <summary data-i18n="common.showRawGraph">View matched graph context</summary>
+              <pre class="raw-output mono" id="ask-sub-raw-text"></pre>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- PATH VIEW -->
+      <section class="view" id="view-path" data-view="path">
+        <div class="empty-state" id="path-empty" hidden>
+          <h2 class="empty-title" data-i18n="path.emptyTitle">Scan a project first</h2>
+          <p class="empty-copy" data-i18n="path.emptyCopy">
+            Pick two functions, classes, or files after scanning to see how they connect.
+          </p>
+          <button type="button" class="btn btn-primary" data-goto="upload" data-i18n="common.goProjects">
+            Go to Projects
+          </button>
+        </div>
+
+        <div id="path-content" hidden>
+          <div class="view-header">
+            <div>
+              <h1 class="view-title" data-i18n="path.title">Trace a connection path</h1>
+              <p class="view-subtitle" id="path-project-subtitle"></p>
+            </div>
+          </div>
+
+          <p class="info-note" id="path-llm-note" hidden></p>
+
+          <form class="query-form" id="form-path">
+            <div class="path-inputs">
+              <div class="field-group">
+                <label class="field-label" for="input-path-source" data-i18n="path.fromLabel">From symbol</label>
+                <input
+                  type="text"
+                  id="input-path-source"
+                  class="text-input mono"
+                  list="symbol-datalist"
+                  placeholder="Start typing a symbol..."
+                  data-i18n-placeholder="path.symbolPlaceholder"
+                  autocomplete="off"
+                />
+              </div>
+
+              <button type="button" class="btn btn-quiet swap-btn" id="btn-swap-path" aria-label="Swap source and target">
+                Swap
+              </button>
+
+              <div class="field-group">
+                <label class="field-label" for="input-path-target" data-i18n="path.toLabel">To symbol</label>
+                <input
+                  type="text"
+                  id="input-path-target"
+                  class="text-input mono"
+                  list="symbol-datalist"
+                  placeholder="Start typing a symbol..."
+                  data-i18n-placeholder="path.symbolPlaceholder"
+                  autocomplete="off"
+                />
+              </div>
+            </div>
+
+            <datalist id="symbol-datalist"></datalist>
+
+            <div class="form-footer">
+              <label class="checkbox-label">
+                <input type="checkbox" id="path-raw-toggle" />
+                <span data-i18n="common.rawMode">Offline graph output (no AI key needed)</span>
+              </label>
+              <button type="submit" class="btn btn-primary" id="btn-path-submit" data-i18n="path.submit">
+                Trace path
+              </button>
+            </div>
+          </form>
+
+          <div class="result-panel" id="path-result" hidden>
+            <div class="section-head">
+              <h2 class="section-title" id="path-result-heading" data-i18n="path.resultTitle">Dependency chain</h2>
+            </div>
+            <ol class="hop-chain" id="hop-chain" hidden></ol>
+            <div class="markdown-body" id="path-explanation" hidden></div>
+            <pre class="raw-output mono" id="path-raw-output" hidden></pre>
+            <details class="sub-raw-details" id="path-sub-raw" hidden>
+              <summary data-i18n="common.showRawGraph">View raw trace output</summary>
+              <pre class="raw-output mono" id="path-sub-raw-text"></pre>
+            </details>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <dialog class="confirm-dialog" id="delete-dialog">
+      <form method="dialog" class="dialog-body">
+        <h2 class="panel-heading" data-i18n="dialog.deleteTitle">Remove project?</h2>
+        <p class="panel-copy" id="delete-dialog-copy"></p>
+        <div class="button-row dialog-actions">
+          <button type="submit" value="cancel" class="btn btn-quiet" data-i18n="common.cancel">
+            Cancel
+          </button>
+          <button type="submit" value="confirm" class="btn btn-danger" data-i18n="common.remove">
+            Remove
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <script src="/static/i18n.js"></script>
+    <script src="/static/app.js"></script>
+  </body>
+</html>
