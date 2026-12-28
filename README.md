@@ -18,27 +18,27 @@ Requires Python 3.11+.
 
 ```bash
 # Using uv
-uv tool install git+https://github.com/anikdey72196-ops/openscanner.git
+uv tool install openscanner
 
 # Or using pipx
-pipx install git+https://github.com/anikdey72196-ops/openscanner.git
+pipx install openscanner
 ```
 
 **Inside a project / virtual environment:**
 
 ```bash
 # Using pip
-pip install git+https://github.com/anikdey72196-ops/openscanner.git
+pip install openscanner
 
 # Or using uv
-uv add git+https://github.com/anikdey72196-ops/openscanner.git
+uv add openscanner
 ```
 
 **Upgrade to the latest version:**
 
 ```bash
 uv tool upgrade openscanner
-# or: pip install --upgrade git+https://github.com/anikdey72196-ops/openscanner.git
+# or: pip install --upgrade openscanner
 ```
 
 ### Local Development
