@@ -4,15 +4,48 @@ A layered Python CLI (`openscanner`) that builds a code **knowledge graph** with
 
 ## Architecture
 
-1. **Presentation / CLI (`src/codegraph_cli/cli/`)** — Typer commands (`build`, `ask`, `path`, `clean`) and Rich terminal UI. Zero business logic, subprocess calls, JSON parsing, or direct file reads.
+1. **Presentation / CLI (`src/codegraph_cli/cli/`)** — Typer commands (`build`, `ask`, `path`, `clean`, `chronicle`) and Rich terminal UI. Zero business logic, subprocess calls, JSON parsing, or direct file reads.
 2. **Orchestration / Core (`src/codegraph_cli/core/`)** — Pydantic settings (`config.py`), domain exceptions (`exceptions.py`), and workflow coordinator (`orchestrator.py`).
 3. **Graph Adapter (`src/codegraph_cli/integrations/graph/`)** — Safe subprocess runner (`runner.py`), artifact parser (`parser.py`), and Pydantic schemas (`models.py`).
 4. **Context Engine (`src/codegraph_cli/context/`)** — Prompt payload builder (`builder.py`), deterministic token pruner (`pruner.py`), and grounded prompt templates (`prompts.py`).
 5. **LLM Provider (`src/codegraph_cli/llm/`)** — Abstract `LLMClient` interface (`base.py`), OpenAI-compatible client (`openai_client.py` for OpenAI, Gemini, OpenRouter, Ollama), native Anthropic Messages client (`anthropic_client.py` for Claude), provider factory (`factory.py`), and `ExplainerService` (`explainer.py`).
 
-## Setup
+## Install
+
+Requires Python 3.11+.
+
+**Global (anywhere on your PC — recommended):**
 
 ```bash
+# Using uv
+uv tool install git+https://github.com/anikdey72196-ops/openscanner.git
+
+# Or using pipx
+pipx install git+https://github.com/anikdey72196-ops/openscanner.git
+```
+
+**Inside a project / virtual environment:**
+
+```bash
+# Using pip
+pip install git+https://github.com/anikdey72196-ops/openscanner.git
+
+# Or using uv
+uv add git+https://github.com/anikdey72196-ops/openscanner.git
+```
+
+**Upgrade to the latest version:**
+
+```bash
+uv tool upgrade openscanner
+# or: pip install --upgrade git+https://github.com/anikdey72196-ops/openscanner.git
+```
+
+### Local Development
+
+```bash
+git clone https://github.com/anikdey72196-ops/openscanner.git
+cd openscanner
 uv venv --python 3.11
 uv pip install -e ".[dev]"
 cp .env.example .env
@@ -84,10 +117,6 @@ LLM_MODEL=llama3.1
 # Build a full knowledge graph (or incremental update)
 openscanner build .
 openscanner build . --update --no-viz
-
-# Launch the beginner-friendly website (folder/ZIP upload + strict project validation)
-openscanner web
-openscanner web --port 8765 --no-open
 
 # Ask a question (LLM explanation or offline --raw output)
 openscanner ask "How does config loading work?" --repo .

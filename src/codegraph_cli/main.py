@@ -10,7 +10,6 @@ from codegraph_cli.cli.commands.build import build_command
 from codegraph_cli.cli.commands.chronicle import chronicle_app
 from codegraph_cli.cli.commands.clean import clean_command
 from codegraph_cli.cli.commands.path import path_command
-from codegraph_cli.cli.commands.web import web_command
 
 app = typer.Typer(
     name="openscanner",
@@ -57,7 +56,6 @@ app.command(name="path", help="Trace the dependency path between two symbols.")(
 app.command(name="clean", help="Inspect or delete cached graphs outside your repository.")(
     clean_command
 )
-app.command(name="web", help="Launch the beginner-friendly local website.")(web_command)
 app.add_typer(
     chronicle_app,
     name="chronicle",

@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from codegraph_cli.core.exceptions import GraphError
@@ -31,9 +32,28 @@ class GraphRunner:
         self.executable = executable
         self.timeout = timeout
 
-    def ensure_available(self) -> str:
-        """Verify the graph executable exists in ``PATH``."""
+    def _resolve_executable(self) -> str | None:
+        """Resolve the graph executable from ``PATH`` or next to ``sys.executable``."""
         resolved = shutil.which(self.executable)
+        if resolved is not None:
+            return resolved
+        # In isolated installs (e.g. uv tool / pipx), dependency scripts live beside
+        # sys.executable even when they are not exposed on the global PATH.
+        if Path(self.executable).name != self.executable:
+            return None
+        bin_dir = Path(sys.executable).resolve().parent
+        candidates = [self.executable]
+        if os.name == "nt" and not Path(self.executable).suffix:
+            candidates.extend(f"{self.executable}{ext}" for ext in (".exe", ".cmd", ".bat"))
+        for name in candidates:
+            candidate = bin_dir / name
+            if candidate.is_file():
+                return str(candidate)
+        return None
+
+    def ensure_available(self) -> str:
+        """Verify the graph executable exists on ``PATH`` or beside ``sys.executable``."""
+        resolved = self._resolve_executable()
         if resolved is None:
             raise GraphError(
                 f"'{self.executable}' executable not found on PATH. {_INSTALL_HINT}"
@@ -56,7 +76,12 @@ class GraphRunner:
         cwd: Path,
         output_dir: Path | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        cmd = [self.executable, *args]
+        executable = self.executable
+        if shutil.which(self.executable) is None:
+            fallback = self._resolve_executable()
+            if fallback is not None:
+                executable = fallback
+        cmd = [executable, *args]
         env = self._build_env(output_dir)
         run_kwargs: dict[str, object] = {
             "cwd": str(cwd),

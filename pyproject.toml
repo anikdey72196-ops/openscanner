@@ -27,6 +27,11 @@ dev = [
 [project.scripts]
 openscanner = "codegraph_cli.main:run"
 
+[project.urls]
+Homepage = "https://github.com/anikdey72196-ops/openscanner"
+Repository = "https://github.com/anikdey72196-ops/openscanner"
+Issues = "https://github.com/anikdey72196-ops/openscanner/issues"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/codegraph_cli"]
 

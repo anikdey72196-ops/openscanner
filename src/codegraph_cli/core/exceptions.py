@@ -25,11 +25,3 @@ class ContextError(CodeGraphError):
 
 class LLMError(CodeGraphError):
     """Raised when LLM provider configuration or completion requests fail."""
-
-
-class ProjectValidationError(CodeGraphError):
-    """Raised when an uploaded file, archive, or folder is not a valid code project."""
-
-    def __init__(self, message: str, *, report: dict[str, object] | None = None) -> None:
-        super().__init__(message)
-        self.report = report or {}

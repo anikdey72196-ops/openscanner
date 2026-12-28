@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
@@ -35,6 +36,27 @@ def test_ensure_available_missing_binary() -> None:
     with patch("shutil.which", return_value=None):
         with pytest.raises(GraphError, match="GRAPH_BIN"):
             runner.ensure_available()
+
+
+def test_resolves_sibling_executable_for_isolated_installs(tmp_path: Path) -> None:
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake_python = fake_bin / "python"
+    fake_python.write_text("", encoding="utf-8")
+    sibling_name = "graphify.exe" if os.name == "nt" else "graphify"
+    fake_graphify = fake_bin / sibling_name
+    fake_graphify.write_text("", encoding="utf-8")
+
+    runner = GraphRunner(executable="graphify")
+    with (
+        patch("shutil.which", return_value=None),
+        patch("codegraph_cli.integrations.graph.runner.sys.executable", str(fake_python)),
+        patch("subprocess.run", return_value=_completed("ok")) as mock_run,
+    ):
+        assert Path(runner.ensure_available()) == fake_graphify.resolve()
+        runner.query(tmp_path, "auth")
+
+    assert mock_run.call_args.args[0][0] == str(fake_graphify.resolve())
 
 
 def test_build_full_and_update_commands(tmp_path: Path) -> None:
