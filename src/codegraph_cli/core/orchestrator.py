@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from codegraph_cli.context.builder import ContextBuilder
 from codegraph_cli.context.prompts import PromptPayload
 from codegraph_cli.core.config import Settings, load_settings
+from codegraph_cli.core.exceptions import GraphError
+from codegraph_cli.integrations.graph import chronicle
 from codegraph_cli.integrations.graph.models import BuildResult, SubgraphResult
 from codegraph_cli.integrations.graph.parser import (
+    CHRONICLE_JSON_NAME,
+    GRAPH_JSON_NAME,
     ensure_graph_artifacts,
     parse_graph_json,
     parse_graph_report,
@@ -91,6 +97,7 @@ class CodeGraphOrchestrator:
         *,
         update: bool = False,
         no_viz: bool = False,
+        track: bool = False,
     ) -> BuildResult:
         """Build or update the graph in the background cache without cluttering ``repo_path``."""
         self.runner.ensure_available()
@@ -104,9 +111,138 @@ class CodeGraphOrchestrator:
 
         if result.graph_path.is_file():
             result.graph = parse_graph_json(result.graph_path)
+            if track:
+                log_path, report = self.chronicle_record(
+                    repo_path,
+                    graph_path=result.graph_path,
+                )
+                result.chronicle_path = log_path
+                result.chronicle_report = report
         if result.report_path.is_file():
             result.report = parse_graph_report(result.report_path)
         return result
+
+    def chronicle_path(self, repo_path: Path) -> Path:
+        """Return ``chronicle.json`` path inside the repo's external cache directory."""
+        return self._output_dir(repo_path) / CHRONICLE_JSON_NAME
+
+    def _load_graph_dict(self, graph_path: Path) -> dict[str, Any]:
+        if not graph_path.is_file():
+            raise GraphError(f"Graph file not found: {graph_path}")
+        try:
+            payload = json.loads(graph_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise GraphError(f"Failed to parse graph JSON at {graph_path}: {exc}") from exc
+        if not isinstance(payload, dict):
+            raise GraphError(f"Expected JSON object in {graph_path}.")
+        return payload
+
+    def chronicle_record(
+        self,
+        repo_path: Path,
+        *,
+        graph_path: Path | None = None,
+        strategy: str = chronicle.MergeStrategy.LATEST_WRITE,
+        event_time: str | None = None,
+        recorded_time: str | None = None,
+        commit: str | None = None,
+        full_scope: bool = True,
+    ) -> tuple[Path, dict[str, int]]:
+        """Append a ``graph.json`` snapshot into the repo's ``chronicle.json`` log."""
+        src = graph_path or (self._output_dir(repo_path) / GRAPH_JSON_NAME)
+        graph_dict = self._load_graph_dict(src)
+        log_path = self.chronicle_path(repo_path)
+        store = chronicle.load_chronicle(log_path)
+        effective_event = event_time or chronicle.git_commit_time(repo_path)
+        effective_commit = commit if commit is not None else chronicle.git_head_sha(repo_path)
+        report = chronicle.record(
+            store,
+            graph_dict,
+            event_time=effective_event,
+            recorded_time=recorded_time,
+            strategy=strategy,
+            full_scope=full_scope,
+            commit=effective_commit,
+        )
+        chronicle.save_chronicle(log_path, store)
+        return log_path, report.as_dict()
+
+    def chronicle_summary(self, repo_path: Path) -> dict[str, Any]:
+        """Return active, retired, entry, and revision counts for the repo chronicle."""
+        log_path = self.chronicle_path(repo_path)
+        store = chronicle.load_chronicle(log_path)
+        result = chronicle.summary(store)
+        result["path"] = str(log_path)
+        return result
+
+    def chronicle_snapshot(
+        self,
+        repo_path: Path,
+        *,
+        event_at: str | None = None,
+        recorded_at: str | None = None,
+        store: Path | None = None,
+    ) -> dict[str, Any]:
+        """Reconstruct the graph visible at ``(event_at, recorded_at)``."""
+        if store is not None:
+            if not store.is_file():
+                raise GraphError(f"Chronicle SQLite store not found: {store}")
+            return chronicle.snapshot_sqlite(store, event_at=event_at, recorded_at=recorded_at)
+        log = chronicle.load_chronicle(self.chronicle_path(repo_path))
+        return chronicle.snapshot(log, event_at=event_at, recorded_at=recorded_at)
+
+    def chronicle_revision(
+        self,
+        repo_path: Path,
+        sha: str,
+        *,
+        store: Path | None = None,
+    ) -> dict[str, Any]:
+        """Reconstruct the graph exactly as recorded at git commit ``sha``."""
+        try:
+            if store is not None:
+                if not store.is_file():
+                    raise GraphError(f"Chronicle SQLite store not found: {store}")
+                return chronicle.at_revision_sqlite(store, sha)
+            log = chronicle.load_chronicle(self.chronicle_path(repo_path))
+            return chronicle.at_revision(log, sha)
+        except (KeyError, ValueError) as exc:
+            raise GraphError(str(exc)) from exc
+
+    def chronicle_trace(self, repo_path: Path, selector: str) -> list[dict[str, Any]]:
+        """Return evolution entries matching ``selector``."""
+        log = chronicle.load_chronicle(self.chronicle_path(repo_path))
+        return chronicle.trace(log, selector)
+
+    def chronicle_proof(
+        self,
+        repo_path: Path,
+        selector: str,
+        *,
+        sha: str | None = None,
+        event_at: str | None = None,
+        recorded_at: str | None = None,
+        context: int = 0,
+    ) -> list[dict[str, Any]]:
+        """Return source lines backing chronicle entries matching ``selector``."""
+        log = chronicle.load_chronicle(self.chronicle_path(repo_path))
+        try:
+            return chronicle.proof(
+                log,
+                selector,
+                repo_root=repo_path,
+                sha=sha,
+                event_at=event_at,
+                recorded_at=recorded_at,
+                context=context,
+            )
+        except (KeyError, ValueError) as exc:
+            raise GraphError(str(exc)) from exc
+
+    def chronicle_pack(self, repo_path: Path, db_path: Path) -> dict[str, int]:
+        """Pack the repo's ``chronicle.json`` into an indexed SQLite database."""
+        log = chronicle.load_chronicle(self.chronicle_path(repo_path))
+        return chronicle.pack_sqlite(log, db_path)
 
     def ask(
         self,

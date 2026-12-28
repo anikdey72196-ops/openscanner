@@ -83,3 +83,5 @@ class BuildResult(BaseModel):
     report_path: Path
     graph: GraphData | None = None
     report: GraphReport | None = None
+    chronicle_path: Path | None = None
+    chronicle_report: dict[str, int] | None = None

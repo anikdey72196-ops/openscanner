@@ -12,6 +12,7 @@ from codegraph_cli.integrations.graph.models import Edge, GraphData, GraphReport
 GRAPH_DIR_NAME = "graphify-out"
 GRAPH_JSON_NAME = "graph.json"
 GRAPH_REPORT_NAME = "GRAPH_REPORT.md"
+CHRONICLE_JSON_NAME = "chronicle.json"
 _SUMMARY_MAX_LINES = 50
 
 

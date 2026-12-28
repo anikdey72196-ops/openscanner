@@ -41,7 +41,7 @@ def test_help_and_version() -> None:
     help_res = runner.invoke(app, ["--help"])
     assert help_res.exit_code == 0
     assert "Usage: openscanner" in help_res.stdout
-    for cmd in ("build", "ask", "path", "clean"):
+    for cmd in ("build", "ask", "path", "clean", "chronicle"):
         assert cmd in help_res.stdout
         sub_help = runner.invoke(app, [cmd, "--help"])
         assert sub_help.exit_code == 0
@@ -73,7 +73,12 @@ def test_build_command_flags(tmp_path: Path) -> None:
 
     assert result.exit_code == 0
     assert "Graph updated." in result.stdout
-    mock_orch.build.assert_called_once_with(tmp_path.resolve(), update=True, no_viz=True)
+    mock_orch.build.assert_called_once_with(
+        tmp_path.resolve(),
+        update=True,
+        no_viz=True,
+        track=False,
+    )
 
 
 def test_ask_command_raw_and_explained(tmp_path: Path) -> None:

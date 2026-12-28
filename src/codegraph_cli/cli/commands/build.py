@@ -44,6 +44,13 @@ def build_command(
             help="Pass --no-viz to skip HTML graph visualization.",
         ),
     ] = False,
+    track: Annotated[
+        bool,
+        typer.Option(
+            "--track",
+            help="Record this build snapshot into the dual-clock chronicle log.",
+        ),
+    ] = False,
     debug: Annotated[
         bool,
         typer.Option("--debug", help="Show full stack traces on failure."),
@@ -55,7 +62,7 @@ def build_command(
         orchestrator = CodeGraphOrchestrator()
         action = "Updating" if update else "Building"
         with ui.status(f"{action} knowledge graph for {repo}..."):
-            result = orchestrator.build(repo, update=update, no_viz=no_viz)
+            result = orchestrator.build(repo, update=update, no_viz=no_viz, track=track)
     except CodeGraphError as exc:
         ui.print_error(str(exc), show_traceback=show_debug)
         raise typer.Exit(code=1) from exc
