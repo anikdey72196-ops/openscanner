@@ -45,16 +45,21 @@ def prune_text(
     return candidate.rstrip() + suffix
 
 
-def prune_sections(sections: list[tuple[str, str]], max_tokens: int) -> str:
-    """Combine ``(heading, body)`` sections in priority order within ``max_tokens``.
+def prune_sections_with_meta(
+    sections: list[tuple[str, str]],
+    max_tokens: int,
+) -> tuple[str, bool]:
+    """Combine ``(heading, body)`` sections within ``max_tokens`` and report truncation.
 
     Earlier sections (primary subgraph/path results) keep full priority; later
-    sections (background report excerpts) are trimmed or omitted first.
+    sections (background report excerpts or secondary snippets) are trimmed or omitted first.
     """
     if max_tokens <= 0 or not sections:
-        return ""
+        non_empty = any(body.strip() for _, body in sections)
+        return "", non_empty
 
     rendered: list[str] = []
+    truncated = False
 
     for heading, body in sections:
         body_clean = body.strip()
@@ -65,17 +70,22 @@ def prune_sections(sections: list[tuple[str, str]], max_tokens: int) -> str:
         prefix_tokens = estimate_tokens(current_text + ("\n\n" if rendered else ""))
         remaining = max_tokens - prefix_tokens
         if remaining <= 0:
+            truncated = True
             break
 
         header = f"## {heading}\n"
         header_tokens = estimate_tokens(header)
         if header_tokens >= remaining:
+            truncated = True
             break
 
         available_for_body = remaining - header_tokens
         pruned_body = prune_text(body_clean, available_for_body)
         if not pruned_body:
+            truncated = True
             continue
+        if pruned_body != body_clean:
+            truncated = True
 
         candidate = f"{header}{pruned_body}"
         joined = f"{current_text}\n\n{candidate}" if rendered else candidate
@@ -84,9 +94,21 @@ def prune_sections(sections: list[tuple[str, str]], max_tokens: int) -> str:
             tighter_budget = available_for_body - (estimate_tokens(joined) - max_tokens)
             pruned_body = prune_text(body_clean, max(0, tighter_budget))
             if not pruned_body:
+                truncated = True
                 break
+            truncated = True
             candidate = f"{header}{pruned_body}"
 
         rendered.append(candidate)
 
-    return "\n\n".join(rendered)
+    return "\n\n".join(rendered), truncated
+
+
+def prune_sections(sections: list[tuple[str, str]], max_tokens: int) -> str:
+    """Combine ``(heading, body)`` sections in priority order within ``max_tokens``.
+
+    Earlier sections (primary subgraph/path results) keep full priority; later
+    sections (background report excerpts) are trimmed or omitted first.
+    """
+    text, _ = prune_sections_with_meta(sections, max_tokens)
+    return text

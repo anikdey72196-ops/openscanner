@@ -25,3 +25,7 @@ class ContextError(CodeGraphError):
 
 class LLMError(CodeGraphError):
     """Raised when LLM provider configuration or completion requests fail."""
+
+
+class AuditError(CodeGraphError):
+    """Raised when audit planning, patch validation, or patch application fails."""

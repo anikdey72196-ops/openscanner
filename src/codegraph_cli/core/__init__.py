@@ -2,6 +2,7 @@
 
 from codegraph_cli.core.config import Settings, load_settings
 from codegraph_cli.core.exceptions import (
+    AuditError,
     CodeGraphError,
     ConfigError,
     ContextError,
@@ -11,6 +12,7 @@ from codegraph_cli.core.exceptions import (
 )
 
 __all__ = [
+    "AuditError",
     "CodeGraphError",
     "ConfigError",
     "ContextError",

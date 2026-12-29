@@ -6,6 +6,7 @@ import typer
 
 from codegraph_cli import __version__
 from codegraph_cli.cli.commands.ask import ask_command
+from codegraph_cli.cli.commands.audit import audit_command
 from codegraph_cli.cli.commands.build import build_command
 from codegraph_cli.cli.commands.chronicle import chronicle_app
 from codegraph_cli.cli.commands.clean import clean_command
@@ -51,6 +52,7 @@ def main(
 
 
 app.command(name="build", help="Build or incrementally update the knowledge graph.")(build_command)
+app.command(name="audit", help="Run the 9-stage graph-first security and bug audit.")(audit_command)
 app.command(name="ask", help="Ask a natural-language question about the codebase.")(ask_command)
 app.command(name="path", help="Trace the dependency path between two symbols.")(path_command)
 app.command(name="clean", help="Inspect or delete cached graphs outside your repository.")(

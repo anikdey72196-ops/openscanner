@@ -41,7 +41,7 @@ def test_help_and_version() -> None:
     help_res = runner.invoke(app, ["--help"])
     assert help_res.exit_code == 0
     assert "Usage: openscanner" in help_res.stdout
-    for cmd in ("build", "ask", "path", "clean", "chronicle"):
+    for cmd in ("build", "audit", "ask", "path", "clean", "chronicle"):
         assert cmd in help_res.stdout
         sub_help = runner.invoke(app, [cmd, "--help"])
         assert sub_help.exit_code == 0

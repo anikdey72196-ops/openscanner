@@ -12,7 +12,9 @@ from rich.panel import Panel
 from rich.syntax import Syntax
 from rich.table import Table
 
+from codegraph_cli.core.patcher import FilePatch
 from codegraph_cli.integrations.graph.models import BuildResult
+from codegraph_cli.models.audit import AuditFinding, AuditPlan, AuditReport, Severity
 
 console = Console()
 err_console = Console(stderr=True)
@@ -162,3 +164,240 @@ def print_chronicle_proof(selector: str, rows: list[dict[str, Any]]) -> None:
                 border_style="green",
             )
         )
+
+
+_SEVERITY_STYLES: dict[Severity, str] = {
+    Severity.CRITICAL: "bold red",
+    Severity.HIGH: "red",
+    Severity.MEDIUM: "yellow",
+    Severity.LOW: "cyan",
+}
+
+
+def print_audit_plan(plan: AuditPlan, *, title: str = "Stage 4: Audit Pre-Scan Plan") -> None:
+    """Render detected project profile, entry points, checklists, and token estimate."""
+    profile = plan.project_profile
+    table = Table(title=title, show_header=False, border_style="cyan")
+    table.add_column("Field", style="bold cyan")
+    table.add_column("Value")
+    table.add_row("Project Type", profile.project_type)
+    table.add_row("Languages", ", ".join(profile.languages) or "none detected")
+    table.add_row("Frameworks", ", ".join(profile.frameworks) or "none detected")
+    table.add_row("Manifests", ", ".join(profile.manifest_files) or "none detected")
+    table.add_row("Track", plan.track)
+    table.add_row("Entry Points", str(len(profile.entry_points)))
+    table.add_row("Security Checks", ", ".join(plan.security_categories) or "-")
+    table.add_row("Logic Bug Checks", ", ".join(plan.logic_bug_categories) or "-")
+    table.add_row("Planned Slices", str(len(plan.targets)))
+    table.add_row("Estimated Tokens", f"~{plan.estimated_tokens:,}")
+    console.print(table)
+
+    if plan.warnings:
+        print_panel("Plan Warnings", "\n".join(f"- {w}" for w in plan.warnings), style="yellow")
+
+
+def print_audit_raw(plan: AuditPlan) -> None:
+    """Render the zero-LLM ``openscanner audit --raw`` static dump."""
+    print_audit_plan(plan, title="OpenScanner Audit Static Plan (--raw, zero LLM)")
+
+    ep_table = Table(title="Entry Points & Blast Radius", border_style="green")
+    ep_table.add_column("#", justify="right", style="dim")
+    ep_table.add_column("Track")
+    ep_table.add_column("Category")
+    ep_table.add_column("Entry Point")
+    ep_table.add_column("Nodes", justify="right")
+    ep_table.add_column("Blast Radius", justify="right")
+    ep_table.add_column("Truncated")
+    for idx, target in enumerate(plan.targets, start=1):
+        ep_table.add_row(
+            str(idx),
+            target.track,
+            target.category,
+            target.entry_point,
+            str(len(target.subgraph_nodes)),
+            str(target.blast_radius),
+            "yes" if target.truncated else "no",
+        )
+    if plan.targets:
+        console.print(ep_table)
+    else:
+        print_panel("Targets", "No entry points or audit targets were detected.", style="yellow")
+
+
+def print_audit_findings(
+    findings: list[AuditFinding],
+    *,
+    heading: str = "Audit Findings",
+) -> None:
+    """Render a summary table and detailed evidence panels for audit findings."""
+    if not findings:
+        print_panel(heading, "No findings reported.", style="green")
+        return
+
+    table = Table(title=heading, border_style="cyan")
+    table.add_column("ID", style="bold")
+    table.add_column("Track")
+    table.add_column("Severity")
+    table.add_column("Confidence")
+    table.add_column("Category")
+    table.add_column("Blast Radius", justify="right")
+    table.add_column("Entry / Chain")
+    for item in findings:
+        sev_style = _SEVERITY_STYLES.get(item.severity, "white")
+        chain_preview = item.call_chain[0] if item.call_chain else "-"
+        table.add_row(
+            item.id,
+            item.track,
+            f"[{sev_style}]{item.severity.value}[/{sev_style}]",
+            item.confidence.value,
+            item.category,
+            str(item.blast_radius),
+            chain_preview,
+        )
+    console.print(table)
+
+    for item in findings:
+        sev_style = _SEVERITY_STYLES.get(item.severity, "cyan")
+        lines = [
+            f"**Severity:** {item.severity.value} | **Confidence:** {item.confidence.value} "
+            f"| **Blast Radius:** {item.blast_radius}",
+            "",
+            "**Call Chain:** " + (" -> ".join(f"`{hop}`" for hop in item.call_chain) or "n/a"),
+            "",
+            "**Verified Graph Facts:**",
+        ]
+        if item.verified_graph_facts:
+            lines.extend(f"- {fact}" for fact in item.verified_graph_facts)
+        else:
+            lines.append("- (none recorded)")
+        lines.extend(["", "**AI Interpretation:**", item.interpretation])
+        if item.gaps_and_uncertainties:
+            lines.extend(["", "**Gaps & Uncertainties:**"])
+            lines.extend(f"- {gap}" for gap in item.gaps_and_uncertainties)
+        lines.extend(["", "**Recommended Fix:**", item.recommended_fix])
+        print_markdown(
+            f"{item.id} — {item.category}",
+            "\n".join(lines),
+            style=sev_style if item.severity in {Severity.CRITICAL, Severity.HIGH} else "yellow",
+        )
+
+
+def print_patch_diff(finding_id: str, file_patch: FilePatch) -> None:
+    """Render a colorized unified diff panel for Stage 6 per-file approval."""
+    console.print(
+        Panel(
+            Syntax(file_patch.diff_text, "diff", word_wrap=False),
+            title=f"Proposed Patch: {finding_id} -> {file_patch.path}",
+            border_style="yellow",
+        )
+    )
+
+
+def print_audit_report(report: AuditReport) -> None:
+    """Render the Stage 9 unified terminal report."""
+    profile = report.project_profile
+    summary = Table(title="Stage 9: Final Audit Summary", show_header=False, border_style="cyan")
+    summary.add_column("Field", style="bold cyan")
+    summary.add_column("Value")
+    summary.add_row("Project Type", profile.project_type)
+    summary.add_row("Languages", ", ".join(profile.languages) or "none detected")
+    summary.add_row("Frameworks", ", ".join(profile.frameworks) or "none detected")
+    counts = {sev: 0 for sev in Severity}
+    for item in report.findings:
+        counts[item.severity] += 1
+    summary.add_row(
+        "Findings",
+        f"{len(report.findings)} total "
+        f"(CRITICAL={counts[Severity.CRITICAL]}, HIGH={counts[Severity.HIGH]}, "
+        f"MEDIUM={counts[Severity.MEDIUM]}, LOW={counts[Severity.LOW]})",
+    )
+    summary.add_row("Warnings", str(len(report.warnings)))
+    console.print(summary)
+    print_panel("Disclaimer", report.static_only_disclaimer, style="dim")
+
+    if report.warnings:
+        print_panel("Warnings", "\n".join(f"- {w}" for w in report.warnings), style="yellow")
+
+    print_audit_findings(report.findings, heading="Findings")
+
+
+def format_audit_plan_markdown(plan: AuditPlan) -> str:
+    """Serialize an :class:`AuditPlan` as Markdown for ``--raw --output md``."""
+    p = plan.project_profile
+    lines = [
+        "# OpenScanner Audit Plan",
+        "",
+        f"- **Project Type:** `{p.project_type}`",
+        f"- **Languages:** {', '.join(p.languages) or 'none detected'}",
+        f"- **Frameworks:** {', '.join(p.frameworks) or 'none detected'}",
+        f"- **Manifests:** {', '.join(p.manifest_files) or 'none detected'}",
+        f"- **Track:** `{plan.track}`",
+        f"- **Estimated Tokens:** ~{plan.estimated_tokens:,}",
+        "",
+        "## Planned Slices",
+        "",
+        "| # | Track | Category | Entry Point | Nodes | Blast Radius | Truncated |",
+        "| --- | --- | --- | --- | ---: | ---: | --- |",
+    ]
+    for idx, t in enumerate(plan.targets, start=1):
+        trunc = "yes" if t.truncated else "no"
+        lines.append(
+            f"| {idx} | {t.track} | {t.category} | `{t.entry_point}` | "
+            f"{len(t.subgraph_nodes)} | {t.blast_radius} | {trunc} |"
+        )
+    if plan.warnings:
+        lines.extend(["", "## Warnings", ""])
+        lines.extend(f"- {w}" for w in plan.warnings)
+    return "\n".join(lines) + "\n"
+
+
+def format_audit_report_markdown(report: AuditReport) -> str:
+    """Serialize an :class:`AuditReport` as Markdown for ``--output md``."""
+    p = report.project_profile
+    lines = [
+        "# OpenScanner Security & Bug-Audit Report",
+        "",
+        f"> {report.static_only_disclaimer}",
+        "",
+        "## Project Profile",
+        "",
+        f"- **Project Type:** `{p.project_type}`",
+        f"- **Languages:** {', '.join(p.languages) or 'none detected'}",
+        f"- **Frameworks:** {', '.join(p.frameworks) or 'none detected'}",
+        f"- **Manifests:** {', '.join(p.manifest_files) or 'none detected'}",
+        f"- **Entry Points:** {len(p.entry_points)}",
+        "",
+        "## Findings",
+        "",
+    ]
+    if not report.findings:
+        lines.append("_No findings reported._")
+    for f in report.findings:
+        chain = " -> ".join(f"`{hop}`" for hop in f.call_chain) or "n/a"
+        lines.extend(
+            [
+                f"### {f.id}: {f.category}",
+                "",
+                f"- **Track:** `{f.track}`",
+                f"- **Severity:** `{f.severity.value}`",
+                f"- **Confidence:** `{f.confidence.value}`",
+                f"- **Blast Radius:** {f.blast_radius}",
+                f"- **Call Chain:** {chain}",
+                "",
+                "**Verified Graph Facts**",
+                "",
+            ]
+        )
+        lines.extend(f"- {fact}" for fact in f.verified_graph_facts)
+        lines.extend(["", "**AI Interpretation**", "", f.interpretation, ""])
+        if f.gaps_and_uncertainties:
+            lines.extend(["**Gaps & Uncertainties**", ""])
+            lines.extend(f"- {gap}" for gap in f.gaps_and_uncertainties)
+            lines.append("")
+        lines.extend(["**Recommended Fix**", "", f.recommended_fix, ""])
+        if f.patch_diff:
+            lines.extend(["**Proposed Diff**", "", "```diff", f.patch_diff.rstrip(), "```", ""])
+    if report.warnings:
+        lines.extend(["## Warnings", ""])
+        lines.extend(f"- {w}" for w in report.warnings)
+    return "\n".join(lines) + "\n"

@@ -5,14 +5,19 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from codegraph_cli.context.prompts import (
+    AUDIT_SYSTEM_PROMPT,
+    PATCH_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
     PromptPayload,
     build_ask_user_prompt,
+    build_audit_user_prompt,
+    build_patch_user_prompt,
     build_path_user_prompt,
 )
-from codegraph_cli.context.pruner import estimate_tokens, prune_sections
+from codegraph_cli.context.pruner import estimate_tokens, prune_sections_with_meta
 from codegraph_cli.core.exceptions import ContextError
 from codegraph_cli.integrations.graph.models import GraphReport, SubgraphResult
+from codegraph_cli.models.audit import AuditFinding, AuditTarget, ProjectProfile
 
 
 class ContextBuilder:
@@ -29,9 +34,12 @@ class ContextBuilder:
         *,
         sections: list[tuple[str, str]],
         format_user_prompt: Callable[[str], str],
+        system_prompt: str | None = None,
+        initial_truncated: bool = False,
     ) -> PromptPayload:
+        effective_system = system_prompt if system_prompt is not None else self.system_prompt
         empty_user_prompt = format_user_prompt("")
-        overhead = estimate_tokens(self.system_prompt) + estimate_tokens(empty_user_prompt)
+        overhead = estimate_tokens(effective_system) + estimate_tokens(empty_user_prompt)
         context_budget = self.max_tokens - overhead
         if context_budget <= 0:
             raise ContextError(
@@ -39,21 +47,23 @@ class ContextBuilder:
                 f"({overhead} tokens)."
             )
 
-        context = prune_sections(sections, context_budget)
+        context, pruned = prune_sections_with_meta(sections, context_budget)
         user_prompt = format_user_prompt(context)
-        total_tokens = estimate_tokens(self.system_prompt) + estimate_tokens(user_prompt)
+        total_tokens = estimate_tokens(effective_system) + estimate_tokens(user_prompt)
 
         # Tighten by the exact rounding overshoot if concatenation added a token.
         if total_tokens > self.max_tokens:
             adjusted_budget = max(0, context_budget - (total_tokens - self.max_tokens))
-            context = prune_sections(sections, adjusted_budget)
+            context, pruned_retry = prune_sections_with_meta(sections, adjusted_budget)
+            pruned = pruned or pruned_retry
             user_prompt = format_user_prompt(context)
-            total_tokens = estimate_tokens(self.system_prompt) + estimate_tokens(user_prompt)
+            total_tokens = estimate_tokens(effective_system) + estimate_tokens(user_prompt)
 
         return PromptPayload(
-            system_prompt=self.system_prompt,
+            system_prompt=effective_system,
             user_prompt=user_prompt,
             estimated_tokens=total_tokens,
+            truncated=initial_truncated or pruned,
         )
 
     def build_ask_payload(
@@ -88,3 +98,65 @@ class ContextBuilder:
             sections=sections,
             format_user_prompt=lambda ctx: build_path_user_prompt(source, target, ctx),
         )
+
+    def build_audit_payload(
+        self,
+        profile: ProjectProfile,
+        target: AuditTarget,
+        subgraph_text: str,
+        *,
+        source_context: str = "",
+        warnings: list[str] | None = None,
+    ) -> PromptPayload:
+        """Build a strict token-bounded payload for one audit slice and one category."""
+        sections: list[tuple[str, str]] = [("Subgraph Slice", subgraph_text)]
+        if source_context.strip():
+            sections.append(("Source Excerpts", source_context))
+        if warnings:
+            sections.append(("Parser & Graph Warnings", "\n".join(f"- {w}" for w in warnings)))
+
+        # Pre-check truncation state so the prompt text also reflects context pruning.
+        payload = self._assemble_payload(
+            sections=sections,
+            format_user_prompt=lambda ctx: build_audit_user_prompt(profile, target, ctx),
+            system_prompt=AUDIT_SYSTEM_PROMPT,
+            initial_truncated=target.truncated,
+        )
+        if payload.truncated and not target.truncated:
+            flagged_target = target.model_copy(update={"truncated": True})
+            payload = self._assemble_payload(
+                sections=sections,
+                format_user_prompt=lambda ctx: build_audit_user_prompt(
+                    profile, flagged_target, ctx
+                ),
+                system_prompt=AUDIT_SYSTEM_PROMPT,
+                initial_truncated=True,
+            )
+        return payload
+
+    def build_patch_payload(
+        self,
+        finding: AuditFinding,
+        file_sections: list[tuple[str, str]],
+    ) -> PromptPayload:
+        """Build a token-bounded payload for generating a unified diff patch."""
+        return self._assemble_payload(
+            sections=file_sections,
+            format_user_prompt=lambda ctx: build_patch_user_prompt(finding, ctx),
+            system_prompt=PATCH_SYSTEM_PROMPT,
+        )
+
+    def estimate_audit_tokens(
+        self,
+        targets: list[AuditTarget],
+        *,
+        output_reserve_per_target: int = 400,
+    ) -> int:
+        """Deterministically estimate total input+output tokens for an audit plan."""
+        total = 0
+        per_slice_input = min(self.max_tokens, 1600)
+        for target in targets:
+            node_est = min(len(target.subgraph_nodes) * 35, per_slice_input)
+            slice_input = min(self.max_tokens, max(350, node_est + 300))
+            total += slice_input + output_reserve_per_target
+        return total

@@ -168,3 +168,7 @@ Omit `--raw` to have the configured LLM synthesize a grounded Markdown explanati
 ```bash
 pytest
 ```
+
+## Credits
+
+- Knowledge graph generation is powered by [Graphify](https://github.com/Graphify-Labs/graphify) (`graphifyy`, Apache-2.0 / MIT) by Safi Shamsi and the Graphify contributors. Thanks for building and open-sourcing it!
