@@ -83,6 +83,8 @@ class AuditLLMService:
         default_call_chain: list[str] | None = None,
         default_graph_facts: list[str] | None = None,
         has_ambiguous_edges: bool = False,
+        has_inferred_edges: bool = False,
+        edge_confidence_map: dict[tuple[str, str], str] | None = None,
         next_finding_num: int = 1,
     ) -> list[AuditFinding]:
         """Run one subgraph+category audit and return validated :class:`AuditFinding` items."""
@@ -119,8 +121,28 @@ class AuditLLMService:
                 amb_msg = "One or more edges in the audited subgraph are AMBIGUOUS."
                 if amb_msg not in gaps:
                     gaps.append(amb_msg)
+            if has_inferred_edges and confidence == ConfidenceLevel.VERIFIED_STATIC:
+                confidence = ConfidenceLevel.NEEDS_RUNTIME_CHECK
+                inf_msg = "One or more edges in the audited subgraph are INFERRED."
+                if inf_msg not in gaps:
+                    gaps.append(inf_msg)
 
             call_chain = _to_str_list(item.get("call_chain")) or list(default_call_chain or [])
+            if edge_confidence_map and len(call_chain) >= 2:
+                for src, tgt in zip(call_chain, call_chain[1:], strict=False):
+                    hop_tag = edge_confidence_map.get((src, tgt))
+                    if hop_tag == "AMBIGUOUS":
+                        if confidence == ConfidenceLevel.VERIFIED_STATIC:
+                            confidence = ConfidenceLevel.UNVERIFIED_GAP
+                        hop_msg = f"Call-chain edge '{src} -> {tgt}' is AMBIGUOUS."
+                        if hop_msg not in gaps:
+                            gaps.append(hop_msg)
+                    elif hop_tag == "INFERRED":
+                        if confidence == ConfidenceLevel.VERIFIED_STATIC:
+                            confidence = ConfidenceLevel.NEEDS_RUNTIME_CHECK
+                        hop_msg = f"Call-chain edge '{src} -> {tgt}' is INFERRED."
+                        if hop_msg not in gaps:
+                            gaps.append(hop_msg)
             graph_facts = _to_str_list(item.get("verified_graph_facts")) or list(
                 default_graph_facts or []
             )

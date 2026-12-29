@@ -181,6 +181,8 @@ def print_audit_plan(plan: AuditPlan, *, title: str = "Stage 4: Audit Pre-Scan P
     table.add_column("Field", style="bold cyan")
     table.add_column("Value")
     table.add_row("Project Type", profile.project_type)
+    if profile.domains:
+        table.add_row("Domains", ", ".join(profile.domains))
     table.add_row("Languages", ", ".join(profile.languages) or "none detected")
     table.add_row("Frameworks", ", ".join(profile.frameworks) or "none detected")
     table.add_row("Manifests", ", ".join(profile.manifest_files) or "none detected")
@@ -271,9 +273,11 @@ def print_audit_findings(
         else:
             lines.append("- (none recorded)")
         lines.extend(["", "**AI Interpretation:**", item.interpretation])
+        lines.extend(["", "**Gaps & Uncertainties:**"])
         if item.gaps_and_uncertainties:
-            lines.extend(["", "**Gaps & Uncertainties:**"])
             lines.extend(f"- {gap}" for gap in item.gaps_and_uncertainties)
+        else:
+            lines.append("- (none reported)")
         lines.extend(["", "**Recommended Fix:**", item.recommended_fix])
         print_markdown(
             f"{item.id} — {item.category}",
@@ -300,6 +304,8 @@ def print_audit_report(report: AuditReport) -> None:
     summary.add_column("Field", style="bold cyan")
     summary.add_column("Value")
     summary.add_row("Project Type", profile.project_type)
+    if profile.domains:
+        summary.add_row("Domains", ", ".join(profile.domains))
     summary.add_row("Languages", ", ".join(profile.languages) or "none detected")
     summary.add_row("Frameworks", ", ".join(profile.frameworks) or "none detected")
     counts = {sev: 0 for sev in Severity}
@@ -328,6 +334,7 @@ def format_audit_plan_markdown(plan: AuditPlan) -> str:
         "# OpenScanner Audit Plan",
         "",
         f"- **Project Type:** `{p.project_type}`",
+        *([f"- **Domains:** {', '.join(p.domains)}"] if p.domains else []),
         f"- **Languages:** {', '.join(p.languages) or 'none detected'}",
         f"- **Frameworks:** {', '.join(p.frameworks) or 'none detected'}",
         f"- **Manifests:** {', '.join(p.manifest_files) or 'none detected'}",
@@ -362,6 +369,7 @@ def format_audit_report_markdown(report: AuditReport) -> str:
         "## Project Profile",
         "",
         f"- **Project Type:** `{p.project_type}`",
+        *([f"- **Domains:** {', '.join(p.domains)}"] if p.domains else []),
         f"- **Languages:** {', '.join(p.languages) or 'none detected'}",
         f"- **Frameworks:** {', '.join(p.frameworks) or 'none detected'}",
         f"- **Manifests:** {', '.join(p.manifest_files) or 'none detected'}",
@@ -390,10 +398,12 @@ def format_audit_report_markdown(report: AuditReport) -> str:
         )
         lines.extend(f"- {fact}" for fact in f.verified_graph_facts)
         lines.extend(["", "**AI Interpretation**", "", f.interpretation, ""])
+        lines.extend(["**Gaps & Uncertainties**", ""])
         if f.gaps_and_uncertainties:
-            lines.extend(["**Gaps & Uncertainties**", ""])
             lines.extend(f"- {gap}" for gap in f.gaps_and_uncertainties)
-            lines.append("")
+        else:
+            lines.append("- (none reported)")
+        lines.append("")
         lines.extend(["**Recommended Fix**", "", f.recommended_fix, ""])
         if f.patch_diff:
             lines.extend(["**Proposed Diff**", "", "```diff", f.patch_diff.rstrip(), "```", ""])

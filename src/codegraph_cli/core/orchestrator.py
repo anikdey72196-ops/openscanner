@@ -122,6 +122,28 @@ class CodeGraphOrchestrator:
             result.report = parse_graph_report(result.report_path)
         return result
 
+    def refresh_files(
+        self,
+        repo_path: Path,
+        paths: list[Path],
+        *,
+        no_viz: bool = True,
+    ) -> BuildResult:
+        """Incrementally refresh the cached graph for modified repository ``paths``."""
+        self.runner.ensure_available()
+        output_dir = self._output_dir(repo_path)
+        result = self.runner.refresh_files(
+            repo_path,
+            paths,
+            no_viz=no_viz,
+            output_dir=output_dir,
+        )
+        if result.graph_path.is_file():
+            result.graph = parse_graph_json(result.graph_path)
+        if result.report_path.is_file():
+            result.report = parse_graph_report(result.report_path)
+        return result
+
     def chronicle_path(self, repo_path: Path) -> Path:
         """Return ``chronicle.json`` path inside the repo's external cache directory."""
         return self._output_dir(repo_path) / CHRONICLE_JSON_NAME

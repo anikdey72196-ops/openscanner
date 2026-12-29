@@ -6,10 +6,12 @@ from codegraph_cli.integrations.graph.analysis import (
     classify_project,
     compute_blast_radius,
     compute_in_degrees,
+    detect_entry_points,
     extract_edge_confidence,
     format_node_ref,
     generate_scoped_checklist,
     identify_entry_points,
+    slice_entry_subgraph,
     slice_subgraph,
 )
 from codegraph_cli.integrations.graph.models import (
@@ -46,6 +48,7 @@ __all__ = [
     "classify_project",
     "compute_blast_radius",
     "compute_in_degrees",
+    "detect_entry_points",
     "ensure_graph_artifacts",
     "extract_edge_confidence",
     "format_node_ref",
@@ -53,5 +56,6 @@ __all__ = [
     "identify_entry_points",
     "parse_graph_json",
     "parse_graph_report",
+    "slice_entry_subgraph",
     "slice_subgraph",
 ]

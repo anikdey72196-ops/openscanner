@@ -31,11 +31,14 @@ class Severity(StrEnum):
 class ProjectProfile(BaseModel):
     """Detected project classification, stack, manifests, and entry points."""
 
-    project_type: Literal["web_app", "api", "cli", "ml_ai", "library", "hybrid"]
+    project_type: Literal[
+        "web_app", "api", "mobile_app", "cli", "ml_ai", "library", "hybrid"
+    ]
     languages: list[str]
     frameworks: list[str]
     manifest_files: list[str]
     entry_points: list[str]  # Symbol IDs or file:function paths
+    domains: list[str] = Field(default_factory=list)  # e.g. ecommerce, auth_identity, payments
 
 
 class AuditTarget(BaseModel):

@@ -35,6 +35,12 @@ _MANIFEST_NAMES: tuple[str, ...] = (
     "Dockerfile",
     "docker-compose.yml",
     "docker-compose.yaml",
+    "pubspec.yaml",
+    "AndroidManifest.xml",
+    "Info.plist",
+    "Podfile",
+    "app.json",
+    "eas.json",
 )
 
 _EXT_TO_LANGUAGE: dict[str, str] = {
@@ -58,6 +64,7 @@ _EXT_TO_LANGUAGE: dict[str, str] = {
     ".cpp": "C++",
     ".cc": "C++",
     ".swift": "Swift",
+    ".dart": "Dart",
     ".sql": "SQL",
     ".sh": "Shell",
     ".ps1": "PowerShell",
@@ -93,6 +100,13 @@ _FRAMEWORK_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("Actix", "api", (r"\bactix-web\b",)),
     ("Spring", "api", (r"spring-boot", r"springframework")),
     ("Rails", "web_app", (r"\brails\b",)),
+    ("Flutter", "mobile_app", (r"\bflutter\b",)),
+    ("React Native", "mobile_app", (r"react-native",)),
+    ("Expo", "mobile_app", (r'"expo"\s*:',)),
+    ("SwiftUI", "mobile_app", (r"\bswiftui\b",)),
+    ("UIKit", "mobile_app", (r"\buikit\b",)),
+    ("Jetpack Compose", "mobile_app", (r"androidx\.compose",)),
+    ("Android SDK", "mobile_app", (r"com\.android\.application",)),
 )
 
 _ENTRY_KEYWORD_SCORES: tuple[tuple[str, int], ...] = (
@@ -116,6 +130,15 @@ _ENTRY_KEYWORD_SCORES: tuple[tuple[str, int], ...] = (
     ("cli", 3),
     ("main", 3),
     ("run", 2),
+    ("screen", 4),
+    ("activity", 4),
+    ("fragment", 3),
+    ("deeplink", 4),
+    ("viewmodel", 3),
+    ("checkout", 5),
+    ("cart", 4),
+    ("payment", 5),
+    ("order", 3),
 )
 
 _SECURITY_CHECKLISTS: dict[str, list[str]] = {
@@ -134,6 +157,13 @@ _SECURITY_CHECKLISTS: dict[str, list[str]] = {
         "Mass Assignment",
         "Token Validation & Rate Limiting",
         "SSRF",
+    ],
+    "mobile_app": [
+        "Insecure Local Storage & Token Leakage",
+        "Deep-Link / Intent Hijacking",
+        "Auth / Biometric Bypass",
+        "API Transport & Certificate Pinning Gaps",
+        "Exported Components & Permission Bypass",
     ],
     "cli": [
         "Command Injection",
@@ -157,13 +187,122 @@ _SECURITY_CHECKLISTS: dict[str, list[str]] = {
     ],
 }
 
-_LOGIC_BUG_CHECKLIST: list[str] = [
-    "Cross-File Logic Bugs",
-    "Auth & Login Edge Cases",
-    "Unhandled None & Empty States",
-    "Race Conditions & Shared State",
-    "API & Architecture Flaws",
-]
+_LOGIC_BUG_CHECKLISTS: dict[str, list[str]] = {
+    "web_app": [
+        "Auth & Login Edge Cases",
+        "Session, Redirect & CSRF Loopholes",
+        "Race Conditions & Double-Submit",
+        "Unhandled None & Empty States",
+        "Cross-File Logic Bugs",
+    ],
+    "api": [
+        "Auth & Login Edge Cases",
+        "Concurrency & Idempotency Races",
+        "Transaction Rollback & Partial Failure",
+        "Unhandled None & Empty States",
+        "API & Architecture Flaws",
+    ],
+    "mobile_app": [
+        "Auth, Biometric & Deep-Link Edge Cases",
+        "Offline Sync & Cache Staleness",
+        "Lifecycle & Background-Resume Races",
+        "Navigation & State Restoration Bugs",
+        "Unhandled None & Empty States",
+    ],
+    "cli": [
+        "Race Conditions & Concurrent File/Lock Access",
+        "Partial-Write, Signal & Interrupt Handling",
+        "Exit Code & Error Propagation Gaps",
+        "Flag, Env & Stdin Parsing Edge Cases",
+        "Cross-Platform Path & Encoding Bugs",
+    ],
+    "ml_ai": [
+        "Train/Eval Data Leakage & Split Bugs",
+        "Shape, Dtype, NaN & Empty-Batch Edge Cases",
+        "Non-Determinism & Checkpoint Corruption",
+        "Timeout, OOM & Fallback Handling",
+        "Prompt & Tool Output Boundary Bugs",
+    ],
+    "library": [
+        "Unhandled None & Empty States",
+        "Thread-Safety & Mutable Shared State",
+        "Re-entrancy & Callback Ordering Bugs",
+        "Exception Swallowing & Resource Leaks",
+        "API Contract & Version Compatibility",
+    ],
+}
+
+_DOMAIN_PATTERNS: dict[str, tuple[str, ...]] = {
+    "ecommerce": (
+        r"\bcart\b",
+        r"\bcheckout\b",
+        r"\bcoupon\b",
+        r"\bpromo\b",
+        r"\binventory\b",
+        r"\border\b",
+    ),
+    "auth_identity": (
+        r"\blogin\b",
+        r"\bsignin\b",
+        r"\bsignup\b",
+        r"\botp\b",
+        r"\boauth\b",
+        r"\bpassword\b",
+        r"\breset_password\b",
+    ),
+    "payments": (
+        r"\bpayment\b",
+        r"\bstripe\b",
+        r"\brazorpay\b",
+        r"\bpaypal\b",
+        r"\brefund\b",
+        r"\binvoice\b",
+        r"\bbilling\b",
+    ),
+    "realtime": (
+        r"\bwebsocket\b",
+        r"\bsocket\.io\b",
+        r"\bpubsub\b",
+        r"\bstream\b",
+        r"\bbroadcast\b",
+    ),
+}
+
+_DOMAIN_SECURITY_CHECKS: dict[str, list[str]] = {
+    "ecommerce": [
+        "Price / Discount / Coupon Tampering",
+        "Inventory & Order IDOR",
+    ],
+    "auth_identity": [
+        "Account Takeover / Session Fixation",
+        "OTP / Reset-Token Replay & Brute Force",
+    ],
+    "payments": [
+        "Webhook Signature & Replay Bypass",
+        "Amount / Currency Tampering",
+    ],
+    "realtime": [
+        "Unauthenticated Socket / Channel Hijacking",
+    ],
+}
+
+_DOMAIN_LOGIC_CHECKS: dict[str, list[str]] = {
+    "ecommerce": [
+        "Checkout Double-Submit & Inventory Race",
+        "Cart / Login State Desync",
+    ],
+    "auth_identity": [
+        "Token Refresh Race & Stale Session Loopholes",
+        "Login Redirect & Account Enumeration Edge Cases",
+    ],
+    "payments": [
+        "Double-Charge / Idempotency Race",
+        "Decimal / Rounding & Refund State Bugs",
+    ],
+    "realtime": [
+        "Out-of-Order Events & Reconnect Duplicate Bugs",
+    ],
+}
 
 
 @dataclass(slots=True)
@@ -187,6 +326,16 @@ class SubgraphSlice:
     @property
     def node_ids(self) -> list[str]:
         return [n.id for n in self.nodes]
+
+    def edge_confidence_map(self) -> dict[tuple[str, str], EdgeConfidence]:
+        """Map ``(source_ref, target_ref)`` pairs in this slice to their edge tag."""
+        node_map = {n.id: n for n in self.nodes}
+        mapping: dict[tuple[str, str], EdgeConfidence] = {}
+        for edge, tag in zip(self.edges, self.edge_tags, strict=False):
+            src = format_node_ref(node_map[edge.source]) if edge.source in node_map else edge.source
+            tgt = format_node_ref(node_map[edge.target]) if edge.target in node_map else edge.target
+            mapping[(src, tgt)] = tag
+        return mapping
 
     def render_text(self) -> str:
         """Render a compact, deterministic representation for the Context Optimizer."""
@@ -510,6 +659,10 @@ def slice_subgraph(
         extra_warnings.append(
             f"Subgraph slice for '{entry_ref}' has {ambiguous_count} AMBIGUOUS edge(s)."
         )
+    if inferred_count > 0:
+        extra_warnings.append(
+            f"Subgraph slice for '{entry_ref}' has {inferred_count} INFERRED edge(s)."
+        )
 
     return SubgraphSlice(
         entry_node_id=entry_node_id,
@@ -558,7 +711,25 @@ def _detect_languages(manifest_files: list[str], graph: GraphData) -> list[str]:
         langs.add("Ruby")
     if "composer.json" in manifest_set:
         langs.add("PHP")
+    if "pubspec.yaml" in manifest_set:
+        langs.add("Dart")
     return sorted(langs)
+
+
+def _detect_domains(manifest_blob: str, graph: GraphData) -> list[str]:
+    """Infer functional domains from manifests and graph node paths/labels/ids."""
+    chunks = [manifest_blob]
+    for node in graph.nodes[:500]:
+        parts = [p for p in (node.file, node.label, node.id) if p]
+        if parts:
+            # Split path/snake_case separators so word-boundary regexes match reliably.
+            chunks.append(re.sub(r"[/\\._-]+", " ", " ".join(parts).lower()))
+    haystack = " ".join(chunks)
+    domains: list[str] = []
+    for domain, patterns in _DOMAIN_PATTERNS.items():
+        if any(re.search(pat, haystack, re.IGNORECASE) for pat in patterns):
+            domains.append(domain)
+    return domains
 
 
 def classify_project(repo_path: Path, graph: GraphData) -> ProjectProfile:
@@ -604,9 +775,11 @@ def classify_project(repo_path: Path, graph: GraphData) -> ProjectProfile:
         category_hits["cli"] += 1
     if any(tok in path_blob for tok in ("/train", "/inference", "/models/", "notebook")):
         category_hits["ml_ai"] += 1
+    if any(tok in path_blob for tok in ("/screens/", "/activities/", "/ios/", "/android/")):
+        category_hits["mobile_app"] += 1
 
     active_categories = [cat for cat, count in category_hits.items() if count > 0]
-    project_type: Literal["web_app", "api", "cli", "ml_ai", "library", "hybrid"]
+    project_type: Literal["web_app", "api", "mobile_app", "cli", "ml_ai", "library", "hybrid"]
     if not active_categories:
         project_type = "library"
     elif len(active_categories) == 1:
@@ -619,6 +792,7 @@ def classify_project(repo_path: Path, graph: GraphData) -> ProjectProfile:
             project_type = "hybrid"
 
     languages = _detect_languages(manifest_files, graph)
+    domains = _detect_domains(manifest_blob, graph)
     entry_nodes = identify_entry_points(graph, project_type=project_type)
     entry_points = [format_node_ref(node) for node in entry_nodes]
 
@@ -628,7 +802,54 @@ def classify_project(repo_path: Path, graph: GraphData) -> ProjectProfile:
         frameworks=frameworks,
         manifest_files=manifest_files,
         entry_points=entry_points,
+        domains=domains,
     )
+
+
+def _hybrid_candidate_types(profile: ProjectProfile) -> list[str]:
+    fw_lower = " ".join(profile.frameworks).lower()
+    candidate_types: list[str] = []
+    if any(k in fw_lower for k in ("django", "flask", "next.js", "react", "vue", "rails")):
+        candidate_types.append("web_app")
+    if any(k in fw_lower for k in ("fastapi", "express", "nestjs", "gin", "axum", "spring")):
+        candidate_types.append("api")
+    if any(
+        k in fw_lower
+        for k in (
+            "flutter",
+            "react native",
+            "expo",
+            "swiftui",
+            "uikit",
+            "jetpack compose",
+            "android sdk",
+        )
+    ):
+        candidate_types.append("mobile_app")
+    if any(k in fw_lower for k in ("typer", "click", "commander", "cobra", "clap")):
+        candidate_types.append("cli")
+    if any(
+        k in fw_lower
+        for k in (
+            "pytorch",
+            "tensorflow",
+            "scikit-learn",
+            "transformers",
+            "langchain",
+            "openai",
+            "anthropic",
+        )
+    ):
+        candidate_types.append("ml_ai")
+    return candidate_types or ["api", "cli"]
+
+
+def _append_unique(target: list[str], items: list[str]) -> None:
+    seen = set(target)
+    for item in items:
+        if item not in seen:
+            seen.add(item)
+            target.append(item)
 
 
 def generate_scoped_checklist(
@@ -636,50 +857,34 @@ def generate_scoped_checklist(
     track: AuditTrack = "all",
 ) -> tuple[list[str], list[str]]:
     """Return ``(security_categories, logic_bug_categories)`` tailored to ``profile``."""
+    candidate_types = (
+        _hybrid_candidate_types(profile)
+        if profile.project_type == "hybrid"
+        else [profile.project_type]
+    )
+
     security_categories: list[str] = []
     if track in ("security", "all"):
-        if profile.project_type == "hybrid":
-            merged: list[str] = []
-            seen: set[str] = set()
-            fw_lower = " ".join(profile.frameworks).lower()
-            candidate_types: list[str] = []
-            if any(k in fw_lower for k in ("django", "flask", "next.js", "react", "vue", "rails")):
-                candidate_types.append("web_app")
-            if any(
-                k in fw_lower
-                for k in ("fastapi", "express", "nestjs", "gin", "axum", "spring")
-            ):
-                candidate_types.append("api")
-            if any(k in fw_lower for k in ("typer", "click", "commander", "cobra", "clap")):
-                candidate_types.append("cli")
-            if any(
-                k in fw_lower
-                for k in (
-                    "pytorch",
-                    "tensorflow",
-                    "scikit-learn",
-                    "transformers",
-                    "langchain",
-                    "openai",
-                    "anthropic",
-                )
-            ):
-                candidate_types.append("ml_ai")
-            if not candidate_types:
-                candidate_types = ["api", "cli"]
-            for ctype in candidate_types:
-                for item in _SECURITY_CHECKLISTS[ctype]:
-                    if item not in seen:
-                        seen.add(item)
-                        merged.append(item)
-            security_categories = merged
-        else:
-            security_categories = list(
-                _SECURITY_CHECKLISTS.get(profile.project_type, _SECURITY_CHECKLISTS["library"])
+        for ctype in candidate_types:
+            _append_unique(
+                security_categories,
+                _SECURITY_CHECKLISTS.get(ctype, _SECURITY_CHECKLISTS["library"]),
             )
+        for domain in profile.domains:
+            _append_unique(security_categories, _DOMAIN_SECURITY_CHECKS.get(domain, []))
 
     logic_bug_categories: list[str] = []
     if track in ("bugs", "all"):
-        logic_bug_categories = list(_LOGIC_BUG_CHECKLIST)
+        for ctype in candidate_types:
+            _append_unique(
+                logic_bug_categories,
+                _LOGIC_BUG_CHECKLISTS.get(ctype, _LOGIC_BUG_CHECKLISTS["library"]),
+            )
+        for domain in profile.domains:
+            _append_unique(logic_bug_categories, _DOMAIN_LOGIC_CHECKS.get(domain, []))
 
     return security_categories, logic_bug_categories
+
+
+detect_entry_points = identify_entry_points
+slice_entry_subgraph = slice_subgraph

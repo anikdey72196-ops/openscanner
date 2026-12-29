@@ -85,6 +85,7 @@ class AuditOrchestrator:
         max_depth: int = 3,
         max_nodes_per_slice: int = 40,
         max_slices_per_track: int = 12,
+        max_targets: int | None = None,
     ) -> None:
         self.settings = settings or load_settings()
         self.graph_orch = graph_orchestrator or CodeGraphOrchestrator(settings=self.settings)
@@ -95,6 +96,7 @@ class AuditOrchestrator:
         self.max_depth = max_depth
         self.max_nodes_per_slice = max_nodes_per_slice
         self.max_slices_per_track = max_slices_per_track
+        self.max_targets = max_targets
 
     def _get_auditor(self) -> AuditLLMService:
         """Lazily construct the audit LLM service so ``--raw`` needs zero API keys."""
@@ -211,9 +213,20 @@ class AuditOrchestrator:
             graph, profile, bug_categories, "logic_bug"
         )
 
+        warnings = _dedupe(sec_warnings + bug_warnings)
+        if self.max_targets is not None:
+            total_before = len(sec_planned) + len(bug_planned)
+            if total_before > self.max_targets:
+                sec_planned = sec_planned[: self.max_targets]
+                remaining = max(0, self.max_targets - len(sec_planned))
+                bug_planned = bug_planned[:remaining]
+                warnings.append(
+                    f"Total audit targets capped at {self.max_targets} "
+                    f"(out of {total_before} planned targets)."
+                )
+
         all_targets = [p.target for p in sec_planned] + [p.target for p in bug_planned]
         estimated_tokens = self.context_builder.estimate_audit_tokens(all_targets)
-        warnings = _dedupe(sec_warnings + bug_warnings)
 
         plan = AuditPlan(
             project_profile=profile,
@@ -322,6 +335,8 @@ class AuditOrchestrator:
                     default_call_chain=sl.call_chain,
                     default_graph_facts=sl.verified_graph_facts,
                     has_ambiguous_edges=sl.ambiguous_edge_count > 0,
+                    has_inferred_edges=sl.inferred_edge_count > 0,
+                    edge_confidence_map=sl.edge_confidence_map(),
                     next_finding_num=len(findings) + 1,
                 )
                 findings.extend(slice_findings)
@@ -385,12 +400,16 @@ class AuditOrchestrator:
         self,
         repo_path: Path,
         *,
+        paths: list[Path] | None = None,
         progress: ProgressCallback | None = None,
     ) -> GraphData:
         """Incrementally refresh the repository graph after user-approved patches."""
         if progress:
             progress("Refreshing knowledge graph incrementally after applied fixes...")
-        result = self.graph_orch.build(repo_path, update=True, no_viz=True)
+        if paths and hasattr(self.graph_orch, "refresh_files"):
+            result = self.graph_orch.refresh_files(repo_path, paths, no_viz=True)
+        else:
+            result = self.graph_orch.build(repo_path, update=True, no_viz=True)
         if result.graph is not None:
             return result.graph
         return parse_graph_json(result.graph_path)
@@ -458,7 +477,7 @@ class AuditOrchestrator:
         # Stage 7: Incremental graph refresh immediately after any approved fix
         graph_refreshed = False
         if modified_files:
-            graph = self.refresh_graph(repo_path, progress=progress)
+            graph = self.refresh_graph(repo_path, paths=modified_files, progress=progress)
             graph_refreshed = True
             # Re-classify and re-slice Stage 8 against the refreshed graph.
             profile_after = self.classify(repo_path, graph)

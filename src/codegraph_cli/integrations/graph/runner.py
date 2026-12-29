@@ -162,6 +162,33 @@ class GraphRunner:
             report_path=report_path,
         )
 
+    def refresh_files(
+        self,
+        repo_path: Path,
+        paths: list[Path],
+        *,
+        no_viz: bool = True,
+        output_dir: Path | None = None,
+    ) -> BuildResult:
+        """Validate modified ``paths`` inside ``repo_path`` and refresh the graph incrementally."""
+        root = repo_path.resolve()
+        validated: list[Path] = []
+        for raw_path in paths:
+            candidate = raw_path if raw_path.is_absolute() else root / raw_path
+            resolved = candidate.resolve()
+            try:
+                resolved.relative_to(root)
+            except ValueError as exc:
+                raise GraphError(
+                    f"Cannot refresh path outside repository root: '{raw_path}'."
+                ) from exc
+            validated.append(resolved)
+
+        if not validated:
+            raise GraphError("refresh_files requires at least one repository file path.")
+        # Underlying graph CLI supports whole-repo incremental `update .` (no per-file flag).
+        return self.build(root, update=True, no_viz=no_viz, output_dir=output_dir)
+
     def query(
         self,
         repo_path: Path,

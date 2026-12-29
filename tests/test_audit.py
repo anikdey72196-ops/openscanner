@@ -10,12 +10,24 @@ import pytest
 from typer.testing import CliRunner
 
 from codegraph_cli.context.builder import ContextBuilder
-from codegraph_cli.context.prompts import PromptPayload
+from codegraph_cli.context.prompts import (
+    AUDIT_SYSTEM_PROMPT,
+    PATCH_SYSTEM_PROMPT,
+    SYSTEM_PROMPT,
+    PromptPayload,
+    build_audit_user_prompt,
+    build_patch_user_prompt,
+)
 from codegraph_cli.context.pruner import prune_sections_with_meta
+from codegraph_cli.cli.ui import format_audit_report_markdown
 from codegraph_cli.core.audit_orchestrator import AuditOrchestrator
 from codegraph_cli.core.config import load_settings
-from codegraph_cli.core.exceptions import AuditError, LLMError
+from codegraph_cli.core.exceptions import AuditError, GraphError, LLMError
 from codegraph_cli.core.patcher import apply_file_patch, parse_unified_diff, resolve_repo_file
+from codegraph_cli.integrations.graph import (
+    detect_entry_points,
+    slice_entry_subgraph,
+)
 from codegraph_cli.integrations.graph.analysis import (
     classify_project,
     compute_blast_radius,
@@ -27,6 +39,7 @@ from codegraph_cli.integrations.graph.analysis import (
 )
 from codegraph_cli.integrations.graph.models import BuildResult, Edge, GraphData, Node
 from codegraph_cli.integrations.graph.parser import GRAPH_JSON_NAME, GRAPH_REPORT_NAME
+from codegraph_cli.integrations.graph.runner import GraphRunner
 from codegraph_cli.llm.auditor import AuditLLMService
 from codegraph_cli.llm.base import LLMClient
 from codegraph_cli.main import app
@@ -136,6 +149,7 @@ def test_subgraph_slicing_preserves_tags_and_truncates() -> None:
     trunc_slice = slice_subgraph(graph, "routes_login", max_depth=3, max_nodes=2)
     assert trunc_slice.truncated is True
     assert any("truncated" in w.lower() for w in trunc_slice.extra_warnings)
+    assert any("INFERRED" in w for w in full_slice.extra_warnings)
 
 
 def test_project_classification_and_scoped_checklists(tmp_path: Path) -> None:
@@ -230,6 +244,16 @@ def test_audit_llm_service_validates_and_downgrades_confidence() -> None:
     assert findings[0].confidence == ConfidenceLevel.UNVERIFIED_GAP
     assert any("AMBIGUOUS" in g for g in findings[0].gaps_and_uncertainties)
 
+    inferred_findings = svc.audit_slice(
+        payload,
+        target,
+        has_ambiguous_edges=False,
+        has_inferred_edges=True,
+    )
+    assert len(inferred_findings) == 1
+    assert inferred_findings[0].confidence == ConfidenceLevel.NEEDS_RUNTIME_CHECK
+    assert any("INFERRED" in g for g in inferred_findings[0].gaps_and_uncertainties)
+
     mock_client.generate.return_value = "not valid diff text"
     with pytest.raises(LLMError, match="unified diff"):
         svc.generate_patch_diff(payload)
@@ -301,6 +325,7 @@ def test_orchestrator_9_stage_flow_with_fix_and_refresh(tmp_path: Path) -> None:
         report_path=hidden / GRAPH_REPORT_NAME,
         graph=graph,
     )
+    mock_graph_orch.refresh_files.return_value = mock_graph_orch.build.return_value
 
     mock_auditor = MagicMock(spec=AuditLLMService)
     sec_finding = AuditFinding(
@@ -372,7 +397,11 @@ def test_orchestrator_9_stage_flow_with_fix_and_refresh(tmp_path: Path) -> None:
     assert not result.aborted
     assert result.graph_refreshed is True
     assert result.modified_files == [(repo / "db" / "users.py").resolve()]
-    mock_graph_orch.build.assert_called_once_with(repo, update=True, no_viz=True)
+    mock_graph_orch.refresh_files.assert_called_once_with(
+        repo,
+        [(repo / "db" / "users.py").resolve()],
+        no_viz=True,
+    )
     assert "parameterized" in (repo / "db" / "users.py").read_text(encoding="utf-8") or "?" in (
         repo / "db" / "users.py"
     ).read_text(encoding="utf-8")
@@ -401,7 +430,7 @@ def test_audit_cli_raw_json_md_and_no_engine_leak(tmp_path: Path) -> None:
         md_res = runner.invoke(app, ["audit", "--path", str(tmp_path), "--raw", "--output", "md"])
 
     assert help_res.exit_code == 0
-    for flag in ("--path", "--track", "--yes", "--raw", "--output"):
+    for flag in ("--path", "--track", "--yes", "--raw", "--output", "--max-targets"):
         assert flag in help_res.stdout
     assert term_res.exit_code == 0
     assert "Entry Points & Blast Radius" in term_res.stdout
@@ -414,3 +443,314 @@ def test_audit_cli_raw_json_md_and_no_engine_leak(tmp_path: Path) -> None:
     # Ensure internal graph engine names are never exposed in user-facing output.
     for output_text in (help_res.stdout, term_res.stdout, json_res.stdout, md_res.stdout):
         assert "graphify" not in output_text.lower()
+
+
+def test_prompts_and_reports_enforce_static_boundary_and_skip_linter_noise() -> None:
+    assert "Verified Graph Facts" in SYSTEM_PROMPT
+    assert "Interpretation" in SYSTEM_PROMPT
+    assert "Gaps & Uncertainties" in SYSTEM_PROMPT
+    assert "Verified Graph Facts" in PATCH_SYSTEM_PROMPT
+    assert "Gaps & Uncertainties" in PATCH_SYSTEM_PROMPT
+
+    audit_lower = AUDIT_SYSTEM_PROMPT.lower()
+    assert "formatting" in audit_lower
+    assert "unused imports" in audit_lower
+    assert "naming style" in audit_lower
+    assert "syntax issues" in audit_lower
+    assert "cross-file security chains" in audit_lower
+    assert "cross-file logic/edge-case bugs" in audit_lower
+    assert "inferred" in audit_lower
+    assert "decorators/middleware" in audit_lower
+    assert "rate-limiters/wafs" in audit_lower
+
+    finding = AuditFinding(
+        id="SEC-001",
+        track="security",
+        category="IDOR",
+        severity=Severity.HIGH,
+        confidence=ConfidenceLevel.VERIFIED_STATIC,
+        blast_radius=2,
+        call_chain=["routes/users.py:profile"],
+        verified_graph_facts=["routes/users.py:profile L10"],
+        interpretation="Missing ownership check.",
+        gaps_and_uncertainties=[],
+        recommended_fix="Verify caller owns resource.",
+    )
+    patch_prompt = build_patch_user_prompt(finding, "def profile(): pass")
+    assert "Verified Graph Facts:" in patch_prompt
+    assert "Gaps & Uncertainties:" in patch_prompt
+    assert "(none reported)" in patch_prompt
+
+    report = AuditReport(
+        project_profile=ProjectProfile(
+            project_type="api",
+            languages=["Python"],
+            frameworks=["FastAPI"],
+            manifest_files=["pyproject.toml"],
+            entry_points=["routes/users.py:profile"],
+        ),
+        findings=[finding],
+    )
+    md = format_audit_report_markdown(report)
+    assert "**Gaps & Uncertainties**" in md
+    assert "- (none reported)" in md
+
+
+def test_max_targets_caps_total_slices_across_tracks(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\ndependencies = ["fastapi"]\n',
+        encoding="utf-8",
+    )
+    orch = AuditOrchestrator(
+        settings=load_settings(env_file=None, CODEGRAPH_CACHE_DIR=tmp_path / "cache"),
+        max_slices_per_track=10,
+        max_targets=3,
+    )
+    plan, sec_planned, bug_planned = orch.build_plan(tmp_path, _sample_web_graph(), track="all")
+    assert len(sec_planned) + len(bug_planned) == 3
+    assert len(plan.targets) == 3
+    assert any("capped at 3" in w for w in plan.warnings)
+
+
+def test_graph_adapter_aliases_and_refresh_files_validation(tmp_path: Path) -> None:
+    assert detect_entry_points is identify_entry_points
+    assert slice_entry_subgraph is slice_subgraph
+
+    runner_adapter = GraphRunner()
+    with pytest.raises(GraphError, match="outside repository root"):
+        runner_adapter.refresh_files(tmp_path, [Path("../escape.py")])
+    with pytest.raises(GraphError, match="at least one"):
+        runner_adapter.refresh_files(tmp_path, [])
+
+    target = tmp_path / "app.py"
+    target.write_text("x = 1\n", encoding="utf-8")
+    expected_result = BuildResult(
+        repo_path=tmp_path.resolve(),
+        update=True,
+        no_viz=True,
+        graph_path=tmp_path / GRAPH_JSON_NAME,
+        report_path=tmp_path / GRAPH_REPORT_NAME,
+    )
+    with patch.object(runner_adapter, "build", return_value=expected_result) as mock_build:
+        out = runner_adapter.refresh_files(tmp_path, [target])
+    assert out is expected_result
+    mock_build.assert_called_once_with(
+        tmp_path.resolve(), update=True, no_viz=True, output_dir=None
+    )
+
+
+def test_confidence_downgrade_on_truncated_target_and_call_chain_edges() -> None:
+    mock_client = MagicMock(spec=LLMClient)
+    mock_client.generate.return_value = json.dumps(
+        {
+            "findings": [
+                {
+                    "severity": "HIGH",
+                    "confidence": "VERIFIED_STATIC",
+                    "call_chain": ["routes/auth.py:login", "db/users.py:get_user"],
+                    "verified_graph_facts": ["routes/auth.py:login calls db/users.py:get_user"],
+                    "interpretation": "Potential SQL injection path.",
+                    "gaps_and_uncertainties": [],
+                    "recommended_fix": "Use parameterized queries.",
+                }
+            ]
+        }
+    )
+    svc = AuditLLMService(mock_client)
+    payload = PromptPayload(
+        system_prompt="s",
+        user_prompt="u",
+        estimated_tokens=10,
+        truncated=False,
+    )
+    trunc_target = AuditTarget(
+        category="SQL Injection",
+        track="security",
+        entry_point="routes/auth.py:login",
+        subgraph_nodes=["routes_login", "db_get_user"],
+        blast_radius=3,
+        truncated=True,
+    )
+    trunc_findings = svc.audit_slice(payload, trunc_target)
+    assert trunc_findings[0].confidence == ConfidenceLevel.UNVERIFIED_GAP
+    assert any("truncated" in g.lower() for g in trunc_findings[0].gaps_and_uncertainties)
+
+    clean_target = trunc_target.model_copy(update={"truncated": False})
+    edge_map = {("routes/auth.py:login", "db/users.py:get_user"): "INFERRED"}
+    hop_findings = svc.audit_slice(payload, clean_target, edge_confidence_map=edge_map)
+    assert hop_findings[0].confidence == ConfidenceLevel.NEEDS_RUNTIME_CHECK
+    assert any(
+        "routes/auth.py:login -> db/users.py:get_user" in g and "INFERRED" in g
+        for g in hop_findings[0].gaps_and_uncertainties
+    )
+
+
+def test_raw_dump_runs_offline_with_zero_llm_calls(tmp_path: Path) -> None:
+    repo = tmp_path / "offline_repo"
+    repo.mkdir()
+    (repo / "pyproject.toml").write_text('[project]\ndependencies = ["typer"]\n', encoding="utf-8")
+    settings = load_settings(env_file=None, CODEGRAPH_CACHE_DIR=tmp_path / "cache")
+    hidden = settings.repo_cache_dir(repo)
+    hidden.mkdir(parents=True)
+    graph = _sample_web_graph()
+    (hidden / GRAPH_JSON_NAME).write_text(
+        json.dumps(
+            {
+                "nodes": [n.model_dump() for n in graph.nodes],
+                "edges": [e.model_dump() for e in graph.edges],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (hidden / GRAPH_REPORT_NAME).write_text("# Report\n", encoding="utf-8")
+
+    orch = AuditOrchestrator(settings=settings)
+    with patch("codegraph_cli.core.audit_orchestrator.create_llm_client") as mock_factory:
+        plan = orch.raw_dump(repo, track="all")
+    mock_factory.assert_not_called()
+    assert plan.project_profile.project_type in {"cli", "hybrid"}
+    assert len(plan.targets) > 0
+
+
+def test_refuses_to_write_patches_without_explicit_approval(tmp_path: Path) -> None:
+    repo = tmp_path / "no_patch_repo"
+    (repo / "db").mkdir(parents=True)
+    (repo / "pyproject.toml").write_text('[project]\ndependencies = ["flask"]\n', encoding="utf-8")
+    original = 'def get_user(user):\n    return f"SELECT * FROM users WHERE name={user}"\n'
+    target_file = repo / "db" / "users.py"
+    target_file.write_text(original, encoding="utf-8")
+
+    settings = load_settings(env_file=None, CODEGRAPH_CACHE_DIR=tmp_path / "cache")
+    hidden = settings.repo_cache_dir(repo)
+    hidden.mkdir(parents=True)
+    graph = _sample_web_graph()
+    (hidden / GRAPH_JSON_NAME).write_text(
+        json.dumps(
+            {
+                "nodes": [n.model_dump() for n in graph.nodes],
+                "edges": [e.model_dump() for e in graph.edges],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (hidden / GRAPH_REPORT_NAME).write_text("# Report\n", encoding="utf-8")
+
+    mock_auditor = MagicMock(spec=AuditLLMService)
+    sec_finding = AuditFinding(
+        id="SEC-001",
+        track="security",
+        category="SQL Injection",
+        severity=Severity.HIGH,
+        confidence=ConfidenceLevel.NEEDS_RUNTIME_CHECK,
+        blast_radius=2,
+        call_chain=["routes/auth.py:login", "db/users.py:get_user"],
+        verified_graph_facts=["routes/auth.py:login --calls [INFERRED]--> db/users.py:get_user"],
+        interpretation="Interpolated SQL query.",
+        gaps_and_uncertainties=["INFERRED edge."],
+        recommended_fix="Use parameterized SQL.",
+    )
+    mock_auditor.audit_slice.side_effect = (
+        lambda payload, target, **kw: [sec_finding.model_copy()]
+        if target.track == "security" and target.category == "SQL Injection"
+        else []
+    )
+    mock_auditor.generate_patch_diff.return_value = (
+        "--- a/db/users.py\n"
+        "+++ b/db/users.py\n"
+        "@@ -1,2 +1,2 @@\n"
+        " def get_user(user):\n"
+        '-    return f"SELECT * FROM users WHERE name={user}"\n'
+        '+    return ("SELECT * FROM users WHERE name=?", (user,))\n'
+    )
+
+    orch = AuditOrchestrator(settings=settings, auditor=mock_auditor, max_slices_per_track=6)
+
+    # Case 1: Declined at per-file diff confirmation gate
+    declined = orch.run(
+        repo,
+        track="security",
+        confirm_scan=lambda plan: (True, "security"),
+        select_fixes=lambda findings: [findings[0].id],
+        approve_file_patch=lambda finding, fp: False,
+    )
+    assert declined.modified_files == []
+    assert target_file.read_text(encoding="utf-8") == original
+
+    # Case 2: No approval callback provided (matches --yes CI mode)
+    no_cb = orch.run(
+        repo,
+        track="security",
+        confirm_scan=None,
+        select_fixes=None,
+        approve_file_patch=None,
+    )
+    assert no_cb.modified_files == []
+    assert target_file.read_text(encoding="utf-8") == original
+
+
+def test_mobile_app_ecommerce_and_cli_checklists(tmp_path: Path) -> None:
+    # 1. Mobile app (Flutter)
+    mobile_dir = tmp_path / "mobile_repo"
+    mobile_dir.mkdir()
+    (mobile_dir / "pubspec.yaml").write_text("dependencies:\n  flutter:\n    sdk: flutter\n", encoding="utf-8")
+    mobile_graph = GraphData(
+        nodes=[
+            Node(id="login_screen", label="LoginScreen", kind="class", file="lib/screens/login_screen.dart"),
+            Node(id="checkout_screen", label="CheckoutScreen", kind="class", file="lib/screens/checkout_screen.dart"),
+        ],
+        edges=[],
+    )
+    mobile_profile = classify_project(mobile_dir, mobile_graph)
+    assert mobile_profile.project_type == "mobile_app"
+    assert "Flutter" in mobile_profile.frameworks
+    assert "Dart" in mobile_profile.languages
+    assert "auth_identity" in mobile_profile.domains
+    assert "ecommerce" in mobile_profile.domains
+    mob_sec, mob_bugs = generate_scoped_checklist(mobile_profile, track="all")
+    assert "Deep-Link / Intent Hijacking" in mob_sec
+    assert "Offline Sync & Cache Staleness" in mob_bugs
+    assert "Price / Discount / Coupon Tampering" in mob_sec
+    assert "Checkout Double-Submit & Inventory Race" in mob_bugs
+
+    # 2. E-commerce web app with login + prompt/report rendering of domains
+    ecom_dir = tmp_path / "ecom_web"
+    ecom_dir.mkdir()
+    (ecom_dir / "pyproject.toml").write_text('[project]\ndependencies = ["django"]\n', encoding="utf-8")
+    ecom_graph = GraphData(
+        nodes=[
+            Node(id="login", label="login", kind="function", file="routes/auth.py"),
+            Node(id="apply_coupon", label="apply_coupon", kind="function", file="routes/cart.py"),
+            Node(id="charge", label="stripe_charge", kind="function", file="services/payment.py"),
+        ],
+        edges=[],
+    )
+    ecom_profile = classify_project(ecom_dir, ecom_graph)
+    assert ecom_profile.project_type == "web_app"
+    assert {"ecommerce", "auth_identity", "payments"}.issubset(set(ecom_profile.domains))
+    ecom_sec, ecom_bugs = generate_scoped_checklist(ecom_profile, track="all")
+    assert "Account Takeover / Session Fixation" in ecom_sec
+    assert "Webhook Signature & Replay Bypass" in ecom_sec
+    assert "Cart / Login State Desync" in ecom_bugs
+    assert "Double-Charge / Idempotency Race" in ecom_bugs
+
+    target = AuditTarget(
+        category="Cart / Login State Desync",
+        track="logic_bug",
+        entry_point="routes/auth.py:login",
+        subgraph_nodes=["login", "apply_coupon"],
+        blast_radius=2,
+    )
+    user_prompt = build_audit_user_prompt(ecom_profile, target, "slice text")
+    assert "Domains: ecommerce, auth_identity, payments" in user_prompt
+    report_md = format_audit_report_markdown(AuditReport(project_profile=ecom_profile, findings=[]))
+    assert "**Domains:** ecommerce, auth_identity, payments" in report_md
+
+    # 3. CLI race-condition checklist
+    cli_dir = tmp_path / "cli_repo"
+    cli_dir.mkdir()
+    (cli_dir / "pyproject.toml").write_text('[project]\ndependencies = ["typer"]\n', encoding="utf-8")
+    cli_profile = classify_project(cli_dir, GraphData(nodes=[], edges=[]))
+    assert cli_profile.project_type == "cli"
+    _, cli_bugs = generate_scoped_checklist(cli_profile, track="bugs")
+    assert "Race Conditions & Concurrent File/Lock Access" in cli_bugs
+    assert "Partial-Write, Signal & Interrupt Handling" in cli_bugs
