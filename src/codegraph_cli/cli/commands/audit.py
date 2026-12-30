@@ -145,6 +145,13 @@ def audit_command(
             help="Maximum total audit targets across all tracks.",
         ),
     ] = None,
+    deep: Annotated[
+        bool,
+        typer.Option(
+            "--deep",
+            help="Opt-in deep static audit with fresh-context specialist reviewers.",
+        ),
+    ] = False,
     debug: Annotated[
         bool,
         typer.Option("--debug", help="Show full stack traces on failure."),
@@ -159,6 +166,7 @@ def audit_command(
         orchestrator = AuditOrchestrator(
             max_slices_per_track=max_slices,
             max_targets=max_targets,
+            mode="deep" if deep else "standard",
         )
         if raw:
             with ui.status("Scanning repository graph and computing blast radius..."):

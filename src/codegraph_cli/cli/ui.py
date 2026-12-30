@@ -187,6 +187,9 @@ def print_audit_plan(plan: AuditPlan, *, title: str = "Stage 4: Audit Pre-Scan P
     table.add_row("Frameworks", ", ".join(profile.frameworks) or "none detected")
     table.add_row("Manifests", ", ".join(profile.manifest_files) or "none detected")
     table.add_row("Track", plan.track)
+    table.add_row("Mode", plan.mode)
+    if plan.objectives:
+        table.add_row("Objectives", str(len(plan.objectives)))
     table.add_row("Entry Points", str(len(profile.entry_points)))
     table.add_row("Security Checks", ", ".join(plan.security_categories) or "-")
     table.add_row("Logic Bug Checks", ", ".join(plan.logic_bug_categories) or "-")
@@ -230,10 +233,11 @@ def print_audit_findings(
     findings: list[AuditFinding],
     *,
     heading: str = "Audit Findings",
+    empty_message: str = "No static issues found in scanned slices. This does not prove the codebase is secure.",
 ) -> None:
     """Render a summary table and detailed evidence panels for audit findings."""
     if not findings:
-        print_panel(heading, "No findings reported.", style="green")
+        print_panel(heading, empty_message, style="green")
         return
 
     table = Table(title=heading, border_style="cyan")
@@ -304,6 +308,7 @@ def print_audit_report(report: AuditReport) -> None:
     summary.add_column("Field", style="bold cyan")
     summary.add_column("Value")
     summary.add_row("Project Type", profile.project_type)
+    summary.add_row("Mode", report.mode)
     if profile.domains:
         summary.add_row("Domains", ", ".join(profile.domains))
     summary.add_row("Languages", ", ".join(profile.languages) or "none detected")
@@ -324,7 +329,14 @@ def print_audit_report(report: AuditReport) -> None:
     if report.warnings:
         print_panel("Warnings", "\n".join(f"- {w}" for w in report.warnings), style="yellow")
 
-    print_audit_findings(report.findings, heading="Findings")
+    print_audit_findings(
+        report.findings,
+        heading="Findings",
+        empty_message=(
+            report.no_findings_note
+            or "No static issues found in scanned slices. This does not prove the codebase is secure."
+        ),
+    )
 
 
 def format_audit_plan_markdown(plan: AuditPlan) -> str:
@@ -339,6 +351,8 @@ def format_audit_plan_markdown(plan: AuditPlan) -> str:
         f"- **Frameworks:** {', '.join(p.frameworks) or 'none detected'}",
         f"- **Manifests:** {', '.join(p.manifest_files) or 'none detected'}",
         f"- **Track:** `{plan.track}`",
+        f"- **Mode:** `{plan.mode}`",
+        *([f"- **Objectives:** {len(plan.objectives)}"] if plan.objectives else []),
         f"- **Estimated Tokens:** ~{plan.estimated_tokens:,}",
         "",
         "## Planned Slices",
@@ -369,6 +383,7 @@ def format_audit_report_markdown(report: AuditReport) -> str:
         "## Project Profile",
         "",
         f"- **Project Type:** `{p.project_type}`",
+        f"- **Mode:** `{report.mode}`",
         *([f"- **Domains:** {', '.join(p.domains)}"] if p.domains else []),
         f"- **Languages:** {', '.join(p.languages) or 'none detected'}",
         f"- **Frameworks:** {', '.join(p.frameworks) or 'none detected'}",
@@ -379,7 +394,11 @@ def format_audit_report_markdown(report: AuditReport) -> str:
         "",
     ]
     if not report.findings:
-        lines.append("_No findings reported._")
+        note = (
+            report.no_findings_note
+            or "No static issues found in scanned slices. This does not prove the codebase is secure."
+        )
+        lines.append(f"_{note}_")
     for f in report.findings:
         chain = " -> ".join(f"`{hop}`" for hop in f.call_chain) or "n/a"
         lines.extend(

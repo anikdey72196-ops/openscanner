@@ -107,19 +107,31 @@ class ContextBuilder:
         *,
         source_context: str = "",
         warnings: list[str] | None = None,
+        system_prompt_prefix: str = "",
+        prior_notes: list[str] | None = None,
     ) -> PromptPayload:
         """Build a strict token-bounded payload for one audit slice and one category."""
         sections: list[tuple[str, str]] = [("Subgraph Slice", subgraph_text)]
         if source_context.strip():
             sections.append(("Source Excerpts", source_context))
+        if prior_notes:
+            sections.append(
+                ("Upstream Objective Notes", "\n".join(f"- {n}" for n in prior_notes))
+            )
         if warnings:
             sections.append(("Parser & Graph Warnings", "\n".join(f"- {w}" for w in warnings)))
+
+        effective_system = (
+            f"{system_prompt_prefix}{AUDIT_SYSTEM_PROMPT}"
+            if system_prompt_prefix
+            else AUDIT_SYSTEM_PROMPT
+        )
 
         # Pre-check truncation state so the prompt text also reflects context pruning.
         payload = self._assemble_payload(
             sections=sections,
             format_user_prompt=lambda ctx: build_audit_user_prompt(profile, target, ctx),
-            system_prompt=AUDIT_SYSTEM_PROMPT,
+            system_prompt=effective_system,
             initial_truncated=target.truncated,
         )
         if payload.truncated and not target.truncated:
@@ -129,7 +141,7 @@ class ContextBuilder:
                 format_user_prompt=lambda ctx: build_audit_user_prompt(
                     profile, flagged_target, ctx
                 ),
-                system_prompt=AUDIT_SYSTEM_PROMPT,
+                system_prompt=effective_system,
                 initial_truncated=True,
             )
         return payload

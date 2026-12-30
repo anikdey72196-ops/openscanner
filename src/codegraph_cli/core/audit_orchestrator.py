@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Literal
 
 from codegraph_cli.context.builder import ContextBuilder
+from codegraph_cli.context.prompts import DEEP_SPECIALIST_PROMPTS
 from codegraph_cli.core.config import Settings, load_settings
 from codegraph_cli.core.exceptions import AuditError, CodeGraphError, GraphNotBuiltError
 from codegraph_cli.core.orchestrator import CodeGraphOrchestrator
@@ -31,12 +32,15 @@ from codegraph_cli.llm.auditor import AuditLLMService
 from codegraph_cli.llm.factory import create_llm_client
 from codegraph_cli.models.audit import (
     AuditFinding,
+    AuditMode,
     AuditPlan,
     AuditReport,
     AuditTarget,
     AuditTrack,
+    DeepObjective,
     ProjectProfile,
     Severity,
+    SpecialistRole,
 )
 
 _SEVERITY_RANK: dict[Severity, int] = {
@@ -45,6 +49,24 @@ _SEVERITY_RANK: dict[Severity, int] = {
     Severity.MEDIUM: 2,
     Severity.LOW: 3,
 }
+
+_NO_FINDINGS_NOTE = (
+    "No static issues found in scanned slices. "
+    "This does not prove the codebase is secure."
+)
+_AUTH_KEYWORDS = (
+    "auth",
+    "login",
+    "session",
+    "token",
+    "otp",
+    "csrf",
+    "biometric",
+    "idor",
+    "oauth",
+    "password",
+    "account takeover",
+)
 
 _MAX_SOURCE_FILES_PER_SLICE = 3
 _MAX_SOURCE_CHARS_PER_FILE = 4000
@@ -60,6 +82,7 @@ ProgressCallback = Callable[[str], None]
 class _PlannedSlice:
     target: AuditTarget
     graph_slice: SubgraphSlice
+    objective: DeepObjective | None = None
 
 
 @dataclass(slots=True)
@@ -86,6 +109,7 @@ class AuditOrchestrator:
         max_nodes_per_slice: int = 40,
         max_slices_per_track: int = 12,
         max_targets: int | None = None,
+        mode: AuditMode = "standard",
     ) -> None:
         self.settings = settings or load_settings()
         self.graph_orch = graph_orchestrator or CodeGraphOrchestrator(settings=self.settings)
@@ -97,6 +121,7 @@ class AuditOrchestrator:
         self.max_nodes_per_slice = max_nodes_per_slice
         self.max_slices_per_track = max_slices_per_track
         self.max_targets = max_targets
+        self.mode: AuditMode = mode
 
     def _get_auditor(self) -> AuditLLMService:
         """Lazily construct the audit LLM service so ``--raw`` needs zero API keys."""
@@ -228,16 +253,70 @@ class AuditOrchestrator:
         all_targets = [p.target for p in sec_planned] + [p.target for p in bug_planned]
         estimated_tokens = self.context_builder.estimate_audit_tokens(all_targets)
 
+        objectives: list[DeepObjective] = []
+        if self.mode == "deep":
+            objectives = self._build_deep_objectives(sec_planned, bug_planned)
+
         plan = AuditPlan(
             project_profile=profile,
             track=track,
+            mode=self.mode,
             security_categories=sec_categories,
             logic_bug_categories=bug_categories,
             targets=all_targets,
+            objectives=objectives,
             estimated_tokens=estimated_tokens,
             warnings=warnings,
         )
         return plan, sec_planned, bug_planned
+
+    def _build_deep_objectives(
+        self,
+        sec_planned: list[_PlannedSlice],
+        bug_planned: list[_PlannedSlice],
+    ) -> list[DeepObjective]:
+        """Build dependency-tracked specialist objectives kept outside LLM chat history."""
+        objectives: list[DeepObjective] = []
+        auth_ids_by_entry: dict[str, list[str]] = {}
+        counter = 0
+
+        for item in sec_planned:
+            counter += 1
+            role = _assign_specialist(item.target)
+            obj_id = f"OBJ-{counter:03d}"
+            deps = (
+                []
+                if role == "auth"
+                else list(auth_ids_by_entry.get(item.target.entry_point, []))
+            )
+            obj = DeepObjective(
+                id=obj_id,
+                specialist=role,
+                category=item.target.category,
+                entry_point=item.target.entry_point,
+                depends_on=deps,
+            )
+            if role == "auth":
+                auth_ids_by_entry.setdefault(item.target.entry_point, []).append(obj_id)
+            item.objective = obj
+            objectives.append(obj)
+
+        for item in bug_planned:
+            counter += 1
+            role = _assign_specialist(item.target)
+            obj_id = f"OBJ-{counter:03d}"
+            deps = list(auth_ids_by_entry.get(item.target.entry_point, []))
+            obj = DeepObjective(
+                id=obj_id,
+                specialist=role,
+                category=item.target.category,
+                entry_point=item.target.entry_point,
+                depends_on=deps,
+            )
+            item.objective = obj
+            objectives.append(obj)
+
+        return objectives
 
     def raw_dump(self, repo_path: Path, *, track: AuditTrack = "all") -> AuditPlan:
         """Zero-LLM static entry-point, classification, checklist, and blast-radius dump."""
@@ -299,18 +378,40 @@ class AuditOrchestrator:
         profile: ProjectProfile,
         planned: list[_PlannedSlice],
         *,
+        objective_summaries: dict[str, str] | None = None,
         progress: ProgressCallback | None = None,
     ) -> tuple[list[AuditFinding], list[str]]:
         auditor = self._get_auditor()
         findings: list[AuditFinding] = []
         warnings: list[str] = []
+        summaries = objective_summaries if objective_summaries is not None else {}
 
-        for idx, item in enumerate(planned, start=1):
+        ordered = (
+            sorted(
+                planned,
+                key=lambda item: (
+                    0 if item.objective and item.objective.specialist == "auth" else 1
+                ),
+            )
+            if self.mode == "deep"
+            else planned
+        )
+
+        for idx, item in enumerate(ordered, start=1):
             target = item.target
             sl = item.graph_slice
+            obj = item.objective
+            role_prefix = ""
+            prior_notes: list[str] = []
+            if self.mode == "deep" and obj is not None:
+                role_prefix = DEEP_SPECIALIST_PROMPTS.get(obj.specialist, "")
+                prior_notes = [
+                    summaries[dep_id] for dep_id in obj.depends_on if dep_id in summaries
+                ]
             if progress:
+                role_tag = f"[{obj.specialist}] " if obj is not None else ""
                 progress(
-                    f"[{idx}/{len(planned)}] Auditing '{target.category}' "
+                    f"[{idx}/{len(ordered)}] {role_tag}Auditing '{target.category}' "
                     f"on {target.entry_point}..."
                 )
             source_context = self._read_slice_sources(repo_path, sl)
@@ -320,6 +421,8 @@ class AuditOrchestrator:
                 sl.render_text(),
                 source_context=source_context,
                 warnings=sl.extra_warnings,
+                system_prompt_prefix=role_prefix,
+                prior_notes=prior_notes or None,
             )
             if payload.truncated and not target.truncated:
                 target = target.model_copy(update={"truncated": True})
@@ -340,7 +443,23 @@ class AuditOrchestrator:
                     next_finding_num=len(findings) + 1,
                 )
                 findings.extend(slice_findings)
+                if obj is not None:
+                    obj.status = "done"
+                    if slice_findings:
+                        obj.summary = (
+                            f"{obj.id} ({obj.specialist}/{target.category}): "
+                            f"{len(slice_findings)} finding(s)"
+                        )
+                    else:
+                        obj.summary = (
+                            f"{obj.id} ({obj.specialist}/{target.category}): "
+                            "no static issues found in slice"
+                        )
+                    summaries[obj.id] = obj.summary
             except CodeGraphError as exc:
+                if obj is not None:
+                    obj.status = "skipped"
+                    obj.summary = f"{obj.id} skipped: {exc}"
                 warnings.append(
                     f"Skipped slice '{target.entry_point}' ({target.category}): {exc}"
                 )
@@ -441,7 +560,9 @@ class AuditOrchestrator:
                 return AuditRunResult(
                     report=AuditReport(
                         project_profile=plan.project_profile,
+                        mode=self.mode,
                         findings=[],
+                        no_findings_note="Audit cancelled at pre-scan permission gate.",
                         warnings=_dedupe(
                             warnings + ["Audit cancelled at pre-scan permission gate."]
                         ),
@@ -456,10 +577,15 @@ class AuditOrchestrator:
                 warnings = list(plan.warnings)
 
         # Stage 5: Subgraph slicing & security vulnerability check
+        objective_summaries: dict[str, str] = {}
         security_findings: list[AuditFinding] = []
         if selected_track in ("security", "all"):
             sec_found, sec_warn = self._run_sweep(
-                repo_path, plan.project_profile, sec_planned, progress=progress
+                repo_path,
+                plan.project_profile,
+                sec_planned,
+                objective_summaries=objective_summaries,
+                progress=progress,
             )
             security_findings.extend(sec_found)
             warnings.extend(sec_warn)
@@ -485,6 +611,8 @@ class AuditOrchestrator:
             bug_planned, refresh_warn = self._build_slices_for_track(
                 graph, profile_after, bug_categories, "logic_bug"
             )
+            if self.mode == "deep":
+                self._build_deep_objectives([], bug_planned)
             warnings.extend(refresh_warn)
             plan = plan.model_copy(update={"project_profile": profile_after})
 
@@ -492,7 +620,11 @@ class AuditOrchestrator:
         bug_findings: list[AuditFinding] = []
         if selected_track in ("bugs", "all"):
             bug_found, bug_warn = self._run_sweep(
-                repo_path, plan.project_profile, bug_planned, progress=progress
+                repo_path,
+                plan.project_profile,
+                bug_planned,
+                objective_summaries=objective_summaries,
+                progress=progress,
             )
             bug_findings.extend(bug_found)
             warnings.extend(bug_warn)
@@ -508,6 +640,8 @@ class AuditOrchestrator:
         )
         report = AuditReport(
             project_profile=plan.project_profile,
+            mode=self.mode,
+            no_findings_note=_NO_FINDINGS_NOTE if not all_findings else None,
             findings=all_findings,
             warnings=_dedupe(warnings),
         )
@@ -517,6 +651,16 @@ class AuditOrchestrator:
             modified_files=modified_files,
             graph_refreshed=graph_refreshed,
         )
+
+
+def _assign_specialist(target: AuditTarget) -> SpecialistRole:
+    """Route an audit target to the matching read-only static reviewer specialist."""
+    if target.track == "logic_bug":
+        return "logic_race"
+    cat_lower = target.category.lower()
+    if any(kw in cat_lower for kw in _AUTH_KEYWORDS):
+        return "auth"
+    return "security_chain"
 
 
 def _dedupe(items: list[str]) -> list[str]:

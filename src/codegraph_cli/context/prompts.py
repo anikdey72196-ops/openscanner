@@ -41,6 +41,21 @@ AUDIT_SYSTEM_PROMPT = (
     "- Never invent file paths, symbols, or edges absent from context."
 )
 
+DEEP_SPECIALIST_PROMPTS: dict[str, str] = {
+    "auth": (
+        "Specialist role: Auth & Access-Control Static Reviewer.\n"
+        "Trace authentication, session/token handling, and authorization checks across files.\n"
+    ),
+    "security_chain": (
+        "Specialist role: Cross-File Security-Chain Static Reviewer.\n"
+        "Trace untrusted inputs across call hops to sensitive sinks; include manual test hints.\n"
+    ),
+    "logic_race": (
+        "Specialist role: Logic, Edge-Case & Concurrency Static Reviewer.\n"
+        "Trace shared state, ordering/race hazards, rollback gaps, and boundary edge cases.\n"
+    ),
+}
+
 PATCH_SYSTEM_PROMPT = (
     "You are a careful software engineer generating a minimal, safe unified diff patch.\n"
     "Rules:\n"

@@ -430,7 +430,7 @@ def test_audit_cli_raw_json_md_and_no_engine_leak(tmp_path: Path) -> None:
         md_res = runner.invoke(app, ["audit", "--path", str(tmp_path), "--raw", "--output", "md"])
 
     assert help_res.exit_code == 0
-    for flag in ("--path", "--track", "--yes", "--raw", "--output", "--max-targets"):
+    for flag in ("--path", "--track", "--yes", "--raw", "--output", "--max-targets", "--deep"):
         assert flag in help_res.stdout
     assert term_res.exit_code == 0
     assert "Entry Points & Blast Radius" in term_res.stdout
@@ -754,3 +754,63 @@ def test_mobile_app_ecommerce_and_cli_checklists(tmp_path: Path) -> None:
     _, cli_bugs = generate_scoped_checklist(cli_profile, track="bugs")
     assert "Race Conditions & Concurrent File/Lock Access" in cli_bugs
     assert "Partial-Write, Signal & Interrupt Handling" in cli_bugs
+
+
+def test_deep_mode_objectives_fresh_context_and_offline_raw(tmp_path: Path) -> None:
+    repo = tmp_path / "deep_repo"
+    (repo / "routes").mkdir(parents=True)
+    (repo / "pyproject.toml").write_text('[project]\ndependencies = ["flask"]\n', encoding="utf-8")
+    (repo / "routes" / "auth.py").write_text("def login(user):\n    return user\n", encoding="utf-8")
+
+    settings = load_settings(env_file=None, CODEGRAPH_CACHE_DIR=tmp_path / "cache")
+    hidden = settings.repo_cache_dir(repo)
+    hidden.mkdir(parents=True)
+    graph = _sample_web_graph()
+    (hidden / GRAPH_JSON_NAME).write_text(
+        json.dumps(
+            {
+                "nodes": [n.model_dump() for n in graph.nodes],
+                "edges": [e.model_dump() for e in graph.edges],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (hidden / GRAPH_REPORT_NAME).write_text("# Report\n", encoding="utf-8")
+
+    # 1. --raw --deep runs completely offline with zero LLM calls and builds objectives.
+    raw_orch = AuditOrchestrator(settings=settings, mode="deep", max_targets=4)
+    with patch("codegraph_cli.core.audit_orchestrator.create_llm_client") as mock_factory:
+        plan = raw_orch.raw_dump(repo, track="all")
+    mock_factory.assert_not_called()
+    assert plan.mode == "deep"
+    assert len(plan.objectives) == len(plan.targets) == 4
+    roles = {obj.specialist for obj in plan.objectives}
+    assert "auth" in roles
+
+    # 2. Deep execution injects fresh specialist role prompts, passes upstream notes,
+    #    and emits honest no_findings_note when zero issues are returned.
+    seen_payloads: list[PromptPayload] = []
+    mock_auditor = MagicMock(spec=AuditLLMService)
+
+    def capture_slice(payload, target, **kwargs):
+        seen_payloads.append(payload)
+        return []
+
+    mock_auditor.audit_slice.side_effect = capture_slice
+    deep_orch = AuditOrchestrator(
+        settings=settings,
+        auditor=mock_auditor,
+        mode="deep",
+        max_targets=4,
+    )
+    result = deep_orch.run(repo, track="all")
+    assert result.report.mode == "deep"
+    assert result.report.findings == []
+    assert result.report.no_findings_note is not None
+    assert "does not prove the codebase is secure" in result.report.no_findings_note
+    assert any("Auth & Access-Control Static Reviewer" in p.system_prompt for p in seen_payloads)
+    assert any("Upstream Objective Notes" in p.user_prompt for p in seen_payloads)
+
+    md = format_audit_report_markdown(result.report)
+    assert "does not prove the codebase is secure" in md
+    assert "**Mode:** `deep`" in md

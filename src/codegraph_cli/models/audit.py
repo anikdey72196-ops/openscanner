@@ -9,6 +9,8 @@ from pydantic import BaseModel, Field
 
 AuditTrack = Literal["security", "bugs", "all"]
 AuditOutputFormat = Literal["terminal", "json", "md"]
+AuditMode = Literal["standard", "deep"]
+SpecialistRole = Literal["auth", "security_chain", "logic_race"]
 
 
 class ConfidenceLevel(StrEnum):
@@ -69,14 +71,28 @@ class AuditFinding(BaseModel):
     patch_diff: str | None = None  # Populated only if user requests a fix
 
 
+class DeepObjective(BaseModel):
+    """Out-of-context review objective for opt-in ``--deep`` static audit mode."""
+
+    id: str
+    specialist: SpecialistRole
+    category: str
+    entry_point: str
+    depends_on: list[str] = Field(default_factory=list)
+    status: Literal["pending", "done", "skipped"] = "pending"
+    summary: str | None = None
+
+
 class AuditPlan(BaseModel):
     """Pre-scan plan shown at Stage 4 permission gate and in ``--raw`` output."""
 
     project_profile: ProjectProfile
     track: AuditTrack
+    mode: AuditMode = "standard"
     security_categories: list[str] = Field(default_factory=list)
     logic_bug_categories: list[str] = Field(default_factory=list)
     targets: list[AuditTarget] = Field(default_factory=list)
+    objectives: list[DeepObjective] = Field(default_factory=list)
     estimated_tokens: int = Field(default=0, ge=0)
     warnings: list[str] = Field(default_factory=list)
 
@@ -85,9 +101,11 @@ class AuditReport(BaseModel):
     """Final unified report returned by ``openscanner audit``."""
 
     project_profile: ProjectProfile
+    mode: AuditMode = "standard"
     static_only_disclaimer: str = (
         "Static graph analysis only. Cannot prove runtime execution, "
         "middleware/WAF behavior, or dynamic dispatch."
     )
+    no_findings_note: str | None = None
     findings: list[AuditFinding]
     warnings: list[str] = Field(default_factory=list)  # Truncation flags, parser ambiguities
