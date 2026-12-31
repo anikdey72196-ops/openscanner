@@ -8,11 +8,13 @@ from codegraph_cli.context.prompts import (
     AUDIT_SYSTEM_PROMPT,
     PATCH_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
+    AskIntent,
     PromptPayload,
     build_ask_user_prompt,
     build_audit_user_prompt,
     build_patch_user_prompt,
     build_path_user_prompt,
+    classify_ask_intent,
 )
 from codegraph_cli.context.pruner import estimate_tokens, prune_sections_with_meta
 from codegraph_cli.core.exceptions import ContextError
@@ -71,14 +73,24 @@ class ContextBuilder:
         question: str,
         subgraph: SubgraphResult,
         report: GraphReport | None = None,
+        *,
+        intent: AskIntent | None = None,
+        source_context: str = "",
     ) -> PromptPayload:
         """Build a bounded :class:`PromptPayload` for ``openscanner ask``."""
+        resolved_intent = intent if intent is not None else classify_ask_intent(question)
         sections: list[tuple[str, str]] = [("Query Subgraph", subgraph.raw_output)]
+        if source_context.strip():
+            sections.append(("Source Excerpts", source_context))
         if report is not None and (report.summary or report.raw_text):
             sections.append(("Repository Graph Report", report.summary or report.raw_text))
         return self._assemble_payload(
             sections=sections,
-            format_user_prompt=lambda ctx: build_ask_user_prompt(question, ctx),
+            format_user_prompt=lambda ctx: build_ask_user_prompt(
+                question,
+                ctx,
+                intent=resolved_intent,
+            ),
         )
 
     def build_path_payload(

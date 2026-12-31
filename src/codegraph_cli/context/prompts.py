@@ -2,9 +2,68 @@
 
 from __future__ import annotations
 
+import re
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from codegraph_cli.models.audit import AuditFinding, AuditTarget, ProjectProfile
+
+AskIntent = Literal["explain", "change", "debug", "decision"]
+
+_DEBUG_INTENT_RE = re.compile(
+    r"\b(?:"
+    r"bug|bugs|broken|crash(?:es|ed|ing)?|error(?:s)?|exception(?:s)?|"
+    r"fail(?:s|ed|ing|ure)?|fix(?:ing)?|debug(?:ging)?|hang(?:s|ing)?|"
+    r"freeze(?:s|ing)?|double[- ]charg(?:e|es|ed|ing)?|race condition|"
+    r"not working|doesn'?t work|does not work|isn'?t working|won'?t work|"
+    r"unexpected|stack ?trace|traceback|timeout|timed out"
+    r")\b"
+    r"|\bwhy (?:is|are|does|do|did)\b.{0,50}\b(?:"
+    r"slow|failing|broken|wrong|empty|null|none|missing|crashing|"
+    r"returning|skipping|throwing|stuck"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_DECISION_INTENT_RE = re.compile(
+    r"\b(?:"
+    r"vs\.?|versus|trade[- ]?offs?|pros and cons|architecture decision|adr|"
+    r"should (?:i|we) (?:use|choose|pick|switch|migrate|keep|replace|split|adopt)|"
+    r"which (?:is|would be|option|approach|pattern) better|better to use|compare"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_CHANGE_ACTION_VERBS = (
+    r"add|implement|modify|change|update|refactor|rename|remove|delete|"
+    r"replace|migrate|extend|wire(?: up)?|integrate|hook up|support|"
+    r"introduce|move|extract|split"
+)
+
+_CHANGE_INTENT_RE = re.compile(
+    rf"(?:how|where)\s+(?:do|can|should|would|to)\s+(?:i|we)\s+(?:{_CHANGE_ACTION_VERBS})\b"
+    rf"|^(?:{_CHANGE_ACTION_VERBS})\b"
+    rf"|\b(?:want|need|trying|plan(?:ning)?)\s+to\s+(?:{_CHANGE_ACTION_VERBS})\b"
+    r"|\bwhat\s+(?:files?|modules?|places?|parts?)\s+(?:to|(?:do|should|would)\s+(?:i|we))\s+"
+    r"(?:touch|edit|change|modify|update)\b"
+    r"|\b(?:make this change|blast radius of changing|impact of changing)\b",
+    re.IGNORECASE,
+)
+
+
+def classify_ask_intent(question: str) -> AskIntent:
+    """Deterministically classify a codebase question into a prompt-template intent."""
+    text = question.strip()
+    if not text:
+        return "explain"
+    if _DEBUG_INTENT_RE.search(text):
+        return "debug"
+    if _DECISION_INTENT_RE.search(text):
+        return "decision"
+    if _CHANGE_INTENT_RE.search(text):
+        return "change"
+    return "explain"
 
 SYSTEM_PROMPT = (
     "You are an expert software architect explaining a codebase from its knowledge graph.\n"
@@ -77,12 +136,57 @@ class PromptPayload(BaseModel):
     truncated: bool = False
 
 
-def build_ask_user_prompt(question: str, context: str) -> str:
-    """Format the user prompt for a codebase Q&A request."""
+_ASK_INTENT_INSTRUCTIONS: dict[AskIntent, str] = {
+    "explain": (
+        "Explain the answer clearly, highlighting key modules, call flows, and interactions."
+    ),
+    "change": (
+        "Structure your answer to guide making this change (keep it concise):\n"
+        "1. What this part of the system does (up to 3 sentences).\n"
+        "2. Entry points and step-by-step flow, naming exact files/symbols.\n"
+        "3. Up to 5 modules that matter most and their responsibilities.\n"
+        "4. Visible conventions (naming, errors, tests, state); say \"not shown\" for any "
+        "not visible in the provided context.\n"
+        "5. Where to make the change, which files to touch, and what could break "
+        "(citing visible callers/dependents only).\n"
+        "Say \"not shown\" rather than guessing about missing files or edges."
+    ),
+    "debug": (
+        "Investigate systematically without guessing a fix (keep it concise):\n"
+        "1. Restate expected vs. actual behavior and triggering conditions; note missing info.\n"
+        "2. List up to 5 hypotheses ranked by likelihood. For each, give evidence for and "
+        "against from the context (plus confidence: high/med/low).\n"
+        "3. For each hypothesis, give the cheapest read-only diagnostic check (log line, "
+        "query, or assertion — NOT a fix), ordered cheapest-to-narrow first, stating what "
+        "output confirms vs. rules it out.\n"
+        "Do NOT propose, hint at, or sketch a fix before a hypothesis is confirmed. "
+        "End by asking for the output of the first check (or the most critical missing info)."
+    ),
+    "decision": (
+        "Write a concise architecture decision comparison grounded in this codebase:\n"
+        "1. Context and ranked decision drivers visible from the repository.\n"
+        "2. Compare options with pros, cons, and fit to each driver (compact Markdown table).\n"
+        "3. Recommended option, consequences (good, bad, harder later), and reversal cost.\n"
+        "4. A small validation spike to de-risk the choice (under 3 days).\n"
+        "Do NOT invent latency, throughput, or cost numbers; mark unmeasured metrics as "
+        "\"requires measurement\"."
+    ),
+}
+
+
+def build_ask_user_prompt(
+    question: str,
+    context: str,
+    *,
+    intent: AskIntent | None = None,
+) -> str:
+    """Format the user prompt for a codebase Q&A request, routing by question intent."""
+    resolved_intent = intent if intent is not None else classify_ask_intent(question)
+    instructions = _ASK_INTENT_INSTRUCTIONS[resolved_intent]
     return (
         f"Question:\n{question.strip()}\n\n"
         f"Graph Context:\n{context.strip()}\n\n"
-        "Explain the answer clearly, highlighting key modules, call flows, and interactions."
+        f"{instructions}"
     )
 
 

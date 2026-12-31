@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from codegraph_cli.context.builder import ContextBuilder
-from codegraph_cli.context.prompts import PromptPayload
+from codegraph_cli.context.prompts import AskIntent, PromptPayload, classify_ask_intent
 from codegraph_cli.core.config import Settings, load_settings
 from codegraph_cli.core.exceptions import GraphError
 from codegraph_cli.integrations.graph import chronicle
@@ -42,6 +43,41 @@ class CleanResult:
     target_dir: Path
     removed: bool
     all_repos: bool = False
+
+
+_SRC_ATTR_RE = re.compile(r"\[src=([^\s\]]+)")
+_ASK_MAX_SOURCE_FILES = 3
+_ASK_MAX_SOURCE_CHARS = 2000
+
+
+def _read_ask_source_excerpts(repo_path: Path, raw_subgraph: str) -> str:
+    """Read up to a few small source excerpts strictly contained inside ``repo_path``."""
+    root = repo_path.resolve()
+    chunks: list[str] = []
+    seen: set[Path] = set()
+    for match in _SRC_ATTR_RE.finditer(raw_subgraph):
+        rel = match.group(1).strip().strip("'\"")
+        if not rel:
+            continue
+        candidate = (root / rel).resolve()
+        try:
+            rel_display = candidate.relative_to(root).as_posix()
+        except ValueError:
+            continue
+        if candidate in seen or not candidate.is_file():
+            continue
+        seen.add(candidate)
+        try:
+            content = candidate.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        excerpt = content[:_ASK_MAX_SOURCE_CHARS]
+        if len(content) > _ASK_MAX_SOURCE_CHARS:
+            excerpt += "\n... [file excerpt truncated]"
+        chunks.append(f"### {rel_display}\n```\n{excerpt}\n```")
+        if len(chunks) >= _ASK_MAX_SOURCE_FILES:
+            break
+    return "\n\n".join(chunks)
 
 
 class CodeGraphOrchestrator:
@@ -272,6 +308,7 @@ class CodeGraphOrchestrator:
         question: str,
         *,
         raw: bool = False,
+        intent: AskIntent | None = None,
     ) -> QueryResponse:
         """Answer a codebase question using the graph engine and optionally the LLM Explainer."""
         self.runner.ensure_available()
@@ -284,8 +321,20 @@ class CodeGraphOrchestrator:
         if raw:
             return QueryResponse(subgraph=subgraph)
 
+        resolved_intent = intent if intent is not None else classify_ask_intent(question)
+        source_context = (
+            _read_ask_source_excerpts(repo_path, subgraph.raw_output)
+            if resolved_intent in ("change", "debug")
+            else ""
+        )
         explainer = self._get_explainer()
-        payload = self.context_builder.build_ask_payload(question, subgraph, report)
+        payload = self.context_builder.build_ask_payload(
+            question,
+            subgraph,
+            report,
+            intent=resolved_intent,
+            source_context=source_context,
+        )
         explanation = explainer.explain(payload)
         return QueryResponse(subgraph=subgraph, explanation=explanation, payload=payload)
 
